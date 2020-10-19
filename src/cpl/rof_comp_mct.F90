@@ -31,6 +31,7 @@ module rof_comp_mct
                                 index_x2r_Flrl_rofsur, index_x2r_Flrl_rofi, &
                                 index_x2r_Flrl_rofgwl, index_x2r_Flrl_rofsub, &
                                 index_x2r_Flrl_irrig,&
+                                index_x2r_Flrl_no3_runoff, index_x2r_Flrl_no3_leached, &
                                 index_r2x_Forr_rofl, index_r2x_Forr_rofi, &
                                 index_r2x_Flrr_flood, &
                                 index_r2x_Flrr_volr, index_r2x_Flrr_volrmch
@@ -546,6 +547,13 @@ contains
 
        rtmCTL%qsur(n,nfrz) = x2r_r%rAttr(index_x2r_Flrl_rofi,n2) * (rtmCTL%area(n)*0.001_r8)
        rtmCTL%qirrig(n)    = x2r_r%rAttr(index_x2r_Flrl_irrig,n2) * (rtmCTL%area(n)*0.001_r8)
+       ! Farshid Felfelani: 0.001 for runoff variables is to convert mm h2o/s to m h2o/s,  
+	   ! I assume area is in m2
+	   ! the unit for no3 variables is gN/m2/s, so, just multiplying to area (m2) is required
+	   ! to become mass per time
+	   
+       rtmCTL%no3_runoff(n)    = x2r_r%rAttr(index_x2r_Flrl_no3_runoff,n2) * (rtmCTL%area(n))
+       rtmCTL%no3_leached(n)    = x2r_r%rAttr(index_x2r_Flrl_no3_leached,n2) * (rtmCTL%area(n))	   
 
        rtmCTL%qsub(n,nfrz) = 0.0_r8
        rtmCTL%qgwl(n,nfrz) = 0.0_r8
