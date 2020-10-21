@@ -897,6 +897,8 @@ contains
        call ncd_io(varname='lat', data=rtmCTL%rlat, ncid=nfid(t), flag='write')
        call ncd_io(flag='write', varname='mask', dim1name='allrof', &
            data=rtmCTL%mask, ncid=nfid(t))
+       call ncd_io(flag='write', varname='globiam', dim1name='allrof', &
+           data=rtmCTL%globiam, ncid=nfid(t))
        call ncd_io(flag='write', varname='area', dim1name='allrof', &
            data=rtmCTL%area, ncid=nfid(t))
        call ncd_io(flag='write', varname='areatotal', dim1name='allrof', &
