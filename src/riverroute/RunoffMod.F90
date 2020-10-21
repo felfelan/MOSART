@@ -44,6 +44,7 @@ module RunoffMod
 
      !    - global 
      integer , pointer :: mask(:)          ! general mask of cell 1=land, 2=ocean, 3=outlet
+     integer , pointer :: globiam(:)       ! global processor number
      real(r8), pointer :: rlon(:)          ! rtm longitude list, 1d
      real(r8), pointer :: rlat(:)          ! rtm latitude list, 1d
      real(r8)          :: totarea          ! global area
@@ -329,6 +330,7 @@ contains
              rtmCTL%qgwl_nt1(begr:endr),          &
              rtmCTL%qgwl_nt2(begr:endr),          &
              rtmCTL%mask(begr:endr),              &
+             rtmCTL%globiam(begr:endr),           &
              rtmCTL%gindex(begr:endr),            &
              rtmCTL%fthresh(begr:endr),           &
              rtmCTL%flood(begr:endr),             &
