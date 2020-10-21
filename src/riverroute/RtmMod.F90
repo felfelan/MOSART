@@ -998,6 +998,7 @@ contains
     do nr = rtmCTL%begr,rtmCTL%endr
        rtmCTL%gindex(nr) = rgdc2glo(nr)
        rtmCTL%mask(nr) = gmask(rgdc2glo(nr))
+	   rtmCTL%globiam(nr) = iam
        n = rgdc2glo(nr)
        i = mod(n-1,rtmlon) + 1
        j = (n-1)/rtmlon + 1
