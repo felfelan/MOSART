@@ -861,6 +861,8 @@ contains
             long_name='runoff coordinate latitude', units='degrees_north', ncid=nfid(t))
        call ncd_defvar(varname='mask', xtype=ncd_int, dim1name='lon', dim2name='lat', &
             long_name='runoff mask', units='unitless', ncid=nfid(t), ifill_value=ispval)
+       call ncd_defvar(varname='globiam', xtype=ncd_int, dim1name='lon', dim2name='lat', &
+            long_name='runoff global processor #', units='unitless', ncid=nfid(t), ifill_value=ispval)
        call ncd_defvar(varname='area', xtype=tape(t)%ncprec, dim1name='lon', dim2name='lat', &
             long_name='runoff grid area', units='m2', ncid=nfid(t), fill_value=spval)
        call ncd_defvar(varname='areatotal', xtype=tape(t)%ncprec, dim1name='lon', dim2name='lat', &
