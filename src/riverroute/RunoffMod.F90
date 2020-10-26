@@ -85,7 +85,8 @@ module RunoffMod
 
      real(r8), pointer :: no3_runoff(:)    ! coupler N runoff [gN/s: gN/m2/s * m2 (area)]
      real(r8), pointer :: no3_leached(:)   ! coupler N leached [gN/s]	 
-
+     real(r8), pointer :: no3_DisLand(:)    ! N Discharge Rate for land [gN/s]
+	 
      !    - history (currently needed)
      real(r8), pointer :: runofflnd_nt1(:)
      real(r8), pointer :: runofflnd_nt2(:)
@@ -346,6 +347,7 @@ contains
              rtmCTL%qirrig_actual(begr:endr),     &
              rtmCTL%no3_runoff(begr:endr),     &
              rtmCTL%no3_leached(begr:endr),     &
+             rtmCTL%no3_DisLand(begr:endr),     &
              stat=ier)
     if (ier /= 0) then
        write(iulog,*)'Rtmini ERROR allocation of runoff local arrays'
@@ -368,6 +370,7 @@ contains
 
     rtmCTL%no3_runoff(:)   = 0._r8
     rtmCTL%no3_leached(:)  = 0._r8
+    rtmCTL%no3_DisLand(:)  = 0._r8
 	
     rtmCTL%qsur(:,:)       = 0._r8
     rtmCTL%qsub(:,:)       = 0._r8
