@@ -124,11 +124,11 @@ contains
 
     call RtmHistAddfld (fname='QIRRIG_FROM_COUPLER', units='m3/s',  &
          avgflag='A', long_name='Amount of water used for irrigation (total flux received from coupler)', &
-         ptr_rof=rtmCTL%qirrig, default='inactive')
+         ptr_rof=rtmCTL%qirrig, default='active')
 
     call RtmHistAddfld (fname='QIRRIG_ACTUAL', units='m3/s',  &
          avgflag='A', long_name='Actual irrigation (if limited by river storage)', &
-         ptr_rof=rtmCTL%qirrig_actual, default='inactive')
+         ptr_rof=rtmCTL%qirrig_actual, default='active')
 
     ! Print masterlist of history fields
 
