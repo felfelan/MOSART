@@ -46,6 +46,10 @@ contains
          avgflag='A', long_name='MOSART river basin flow: '//trim(rtm_tracers(2)), &
          ptr_rof=rtmCTL%runofflnd_nt2, default='active')
 
+    call RtmHistAddfld (fname='NO3_Discharge_Rate', units='gN/s',  &
+         avgflag='A', long_name='NO3 Discharge Rate', &
+         ptr_rof=rtmCTL%no3_DisLand, default='active')
+
     call RtmHistAddfld (fname='RIVER_DISCHARGE_TO_OCEAN'//'_'//trim(rtm_tracers(1)), units='m3/s',  &
          avgflag='A', long_name='MOSART river discharge into ocean: '//trim(rtm_tracers(1)), &
          ptr_rof=rtmCTL%runoffocn_nt1, default='inactive')
