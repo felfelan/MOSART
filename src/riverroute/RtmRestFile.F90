@@ -441,6 +441,64 @@ contains
     enddo
     enddo
 
+    do nv = 1,7
+       if (nv == 1) then
+          vname = 'RTM_VOLNO3'
+          lname = 'NO3 volume in cell (volno3)'
+          uname = 'gN'
+          dfld  => rtmCTL%volno3(:)
+       elseif (nv == 2) then
+          vname = 'RTM_NO3_RUNOFF'
+          lname = 'NO3 runoff (no3_Dis)'
+          uname = 'gN/s'
+          dfld  => rtmCTL%no3_Dis(:)
+       elseif (nv == 3) then
+          vname = 'RTM_DVOLNO3DT'
+          lname = 'NO3 volume change in cell (dvolno3dt)'
+          uname = 'gN/m2/s'
+          dfld  => rtmCTL%dvolno3dt(:)
+       elseif (nv == 4) then
+          vname = 'RTM_NO3H'
+          lname = 'NO3 storage at hillslopes in cell'
+          uname = 'gN/m2'
+          dfld  => rtmCTL%no3h(:)
+       elseif (nv == 5) then
+          vname = 'RTM_NO3T'
+          lname = 'NO3 storage in tributary channels in cell'
+          uname = 'gN'
+          dfld  => rtmCTL%no3t(:)
+       elseif (nv == 6) then
+          vname = 'RTM_NO3R'
+          lname = 'NO3 storage in main channel in cell'
+          uname = 'gN'
+          dfld  => rtmCTL%no3r(:)
+       elseif (nv == 7) then
+          vname = 'RTM_EROUTNO3'
+          lname = 'instataneous NO3 flow out of main channel in cell'
+          uname = 'gN/s'
+          dfld  => rtmCTL%eroutno3(:)
+       else
+          write(iulog,*) 'Rtm ERROR: illegal nv value a ',nv
+          call shr_sys_abort()
+       endif
+
+       if (flag == 'define') then
+          call ncd_defvar(ncid=ncid, varname=trim(vname), &
+               xtype=ncd_double,  dim1name='rtmlon', dim2name='rtmlat', &
+               long_name=trim(lname), units=trim(uname), fill_value=spval)
+       else if (flag == 'read' .or. flag == 'write') then
+          call ncd_io(varname=trim(vname), data=dfld, dim1name='allrof', &
+               ncid=ncid, flag=flag, readvar=readvar)
+          if (flag=='read' .and. .not. readvar) then
+             if (nsrest == nsrContinue) then
+                call shr_sys_abort()
+             else
+                dfld = 0._r8
+             end if
+          end if
+       end if
+    enddo
+
     if (flag == 'read') then
        do n = rtmCTL%begr,rtmCTL%endr
           do nt = 1,nt_rtm
@@ -451,17 +509,33 @@ contains
              if (abs(rtmCTL%wt(n,nt))      > 1.e30) rtmCTL%wt(n,nt) = 0.
              if (abs(rtmCTL%wr(n,nt))      > 1.e30) rtmCTL%wr(n,nt) = 0.
              if (abs(rtmCTL%erout(n,nt))   > 1.e30) rtmCTL%erout(n,nt) = 0.
+
+             if (nt==1) then
+
+                if (abs(rtmCTL%volno3(n))    > 1.e30) rtmCTL%volno3(n) = 0.
+                if (abs(rtmCTL%no3_Dis(n))  > 1.e30) rtmCTL%no3_Dis(n) = 0.
+                if (abs(rtmCTL%dvolno3dt(n)) > 1.e30) rtmCTL%dvolno3dt(n) = 0.
+                if (abs(rtmCTL%no3h(n))      > 1.e30) rtmCTL%no3h(n) = 0.
+                if (abs(rtmCTL%no3t(n))      > 1.e30) rtmCTL%no3t(n) = 0.
+                if (abs(rtmCTL%no3r(n))      > 1.e30) rtmCTL%no3r(n) = 0.
+                if (abs(rtmCTL%eroutno3(n))   > 1.e30) rtmCTL%eroutno3(n) = 0.
+
+             end if 
           end do
           if (rtmCTL%mask(n) == 1) then
              do nt = 1,nt_rtm
                 rtmCTL%runofflnd(n,nt) = rtmCTL%runoff(n,nt)
                 rtmCTL%dvolrdtlnd(n,nt)= rtmCTL%dvolrdt(n,nt)
              end do
+             rtmCTL%no3_DisLand(n) = rtmCTL%no3_Dis(n)
+             rtmCTL%dvolno3dtlnd(n)= rtmCTL%dvolno3dt(n)
           elseif (rtmCTL%mask(n) >= 2) then
              do nt = 1,nt_rtm
                 rtmCTL%runoffocn(n,nt) = rtmCTL%runoff(n,nt)
                 rtmCTL%dvolrdtocn(n,nt)= rtmCTL%dvolrdt(n,nt)
              enddo
+             rtmCTL%no3_DisOcean(n) = rtmCTL%no3_Dis(n)
+             rtmCTL%dvolno3dtocn(n)= rtmCTL%dvolno3dt(n)
           endif
        enddo
     endif
