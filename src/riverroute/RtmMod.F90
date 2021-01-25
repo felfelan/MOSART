@@ -1985,17 +1985,17 @@ contains
 
     enddo ! nsub
 
-    if (masterproc) then 
-        write(iulog, '(a25, i10, i6)'), 'FarshidAfter ymd, tod: ', ymd, tod 
-        write(iulog, '(a25,f20.2, f20.2)'), 'FarshidAfter flowno3: ', &
-                                            minval(flowno3(rtmCTL%begr:rtmCTL%endr)), &
-                                            maxval(flowno3(rtmCTL%begr:rtmCTL%endr))
+    ! if (masterproc) then 
+        ! write(iulog, '(a25, i10, i6)'), 'FarshidAfter ymd, tod: ', ymd, tod 
+        ! write(iulog, '(a25,f20.2, f20.2)'), 'FarshidAfter flowno3: ', &
+                                            ! minval(flowno3(rtmCTL%begr:rtmCTL%endr)), &
+                                            ! maxval(flowno3(rtmCTL%begr:rtmCTL%endr))
         ! write(iulog, '(a25,f20.2, f20.2)'), 'FarshidAfter eroutno3: ', &
                                             ! minval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr)), &
                                             ! maxval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr))
 
 
-    end if
+    ! end if
 
     !-----------------------------------
     ! average flow over subcycling
