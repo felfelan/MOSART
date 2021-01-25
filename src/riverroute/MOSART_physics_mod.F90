@@ -15,11 +15,13 @@ MODULE MOSART_physics_mod
   use shr_sys_mod   , only : shr_sys_abort
   use RtmVar        , only : iulog, barrier_timers
   use RunoffMod     , only : Tctl, TUnit, TRunoff, TPara, rtmCTL, &
-                             SMatP_eroutUp, avsrc_eroutUp, avdst_eroutUp
+                             SMatP_eroutUp, avsrc_eroutUp, avdst_eroutUp, &
+                             SMatP_eroutno3Up, avsrc_eroutno3Up, avdst_eroutno3Up
   use RtmSpmd       , only : masterproc, mpicom_rof
   use rof_cpl_indices, only : nt_rtm, rtm_tracers
   use perf_mod, only: t_startf, t_stopf
   use mct_mod
+  use RtmTimeManager  , only : timemgr_init, get_nstep, get_curr_date
 
   implicit none
   private
@@ -47,12 +49,16 @@ MODULE MOSART_physics_mod
     implicit none    
     
     integer :: iunit, m, k, unitUp, cnt, ier   !local index
-    real(r8) :: temp_erout, localDeltaT
-    real(r8) :: negchan
+    real(r8) :: temp_erout, localDeltaT, temp_eroutno3
+    real(r8) :: negchan, negchanno3
+	integer  :: year, mon, day, ymd, tod      ! time information
 
     !------------------
     ! hillslope
     !------------------
+
+    call get_curr_date(year, mon, day, tod)
+    ymd = year*10000 + mon*100 + day
 
     call t_startf('mosartr_hillslope')
     do nt=1,nt_rtm
@@ -61,19 +67,44 @@ MODULE MOSART_physics_mod
        if(TUnit%mask(iunit) > 0) then
           call hillslopeRouting(iunit,nt,Tctl%DeltaT)
           TRunoff%wh(iunit,nt) = TRunoff%wh(iunit,nt) + TRunoff%dwh(iunit,nt) * Tctl%DeltaT
-          call UpdateState_hillslope(iunit,nt)
+          call UpdateState_hillslope(iunit,nt) ! No need to update for NO3!
           TRunoff%etin(iunit,nt) = (-TRunoff%ehout(iunit,nt) + TRunoff%qsub(iunit,nt)) * TUnit%area(iunit) * TUnit%frac(iunit)
+          if (nt==1) then
+              TRunoff%no3h(iunit) = TRunoff%no3h(iunit) + TRunoff%dno3h(iunit) * Tctl%DeltaT
+			  TRunoff%etinno3(iunit) = (-TRunoff%ehoutno3(iunit) + TRunoff%no3_leached(iunit)) * TUnit%area(iunit) * TUnit%frac(iunit)
+		  end if
        endif
     end do
     endif
     end do
     call t_stopf('mosartr_hillslope')
 
+    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'TRunoff%yh: ', & 
+                                     ! minval(TRunoff%yh(rtmCTL%begr:rtmCTL%endr, 1)), &
+                                     ! maxval(TRunoff%yh(rtmCTL%begr:rtmCTL%endr, 1))
+    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'no3_runoff: ', & 
+                                     ! minval(TRunoff%no3_runoff(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%no3_runoff(rtmCTL%begr:rtmCTL%endr))
+    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'ehoutno3: ', & 
+                                     ! minval(TRunoff%ehoutno3(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%ehoutno3(rtmCTL%begr:rtmCTL%endr))
+    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'no3h: ', & 
+                                     ! minval(TRunoff%no3h(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%no3h(rtmCTL%begr:rtmCTL%endr))
+
+
     TRunoff%flow = 0._r8
     TRunoff%erout_prev = 0._r8
     TRunoff%eroutup_avg = 0._r8
     TRunoff%erlat_avg = 0._r8
     negchan = 9999.0_r8
+
+    TRunoff%flowno3 = 0._r8
+    TRunoff%eroutno3_prev = 0._r8
+    TRunoff%eroutno3up_avg = 0._r8
+    TRunoff%erlatno3_avg = 0._r8
+    negchanno3 = 9999.0_r8
+
     do m=1,Tctl%DLevelH2R
 
        !--- accumulate/average erout at prior timestep (used in eroutUp calc) for budget analysis
@@ -81,6 +112,7 @@ MODULE MOSART_physics_mod
        if (TUnit%euler_calc(nt)) then
        do iunit=rtmCTL%begr,rtmCTL%endr
           TRunoff%erout_prev(iunit,nt) = TRunoff%erout_prev(iunit,nt) + TRunoff%erout(iunit,nt)
+		  if (nt==1) TRunoff%eroutno3_prev(iunit) = TRunoff%eroutno3_prev(iunit) + TRunoff%eroutno3(iunit)
        end do
        end if
        end do
@@ -91,6 +123,7 @@ MODULE MOSART_physics_mod
 
        call t_startf('mosartr_subnetwork')    
        TRunoff%erlateral(:,:) = 0._r8
+       TRunoff%erlateralno3(:) = 0._r8
        do nt=1,nt_rtm
        if (TUnit%euler_calc(nt)) then
        do iunit=rtmCTL%begr,rtmCTL%endr
@@ -98,16 +131,31 @@ MODULE MOSART_physics_mod
              localDeltaT = Tctl%DeltaT/Tctl%DLevelH2R/TUnit%numDT_t(iunit)
              do k=1,TUnit%numDT_t(iunit)
                 call subnetworkRouting(iunit,nt,localDeltaT)
-                TRunoff%wt(iunit,nt) = TRunoff%wt(iunit,nt) + TRunoff%dwt(iunit,nt) * localDeltaT
-                call UpdateState_subnetwork(iunit,nt)
+                TRunoff%wt(iunit,nt) = TRunoff%wt(iunit,nt) + TRunoff%dwt(iunit,nt) * localDeltaT				
+                call UpdateState_subnetwork(iunit,nt) ! No need to update for NO3!
+                if (nt==1) then
+                   TRunoff%no3t(iunit) = TRunoff%no3t(iunit) + TRunoff%dno3t(iunit) * localDeltaT
+                   TRunoff%erlateralno3(iunit) = TRunoff%erlateralno3(iunit)-TRunoff%etoutno3(iunit)
+                end if					
                 TRunoff%erlateral(iunit,nt) = TRunoff%erlateral(iunit,nt)-TRunoff%etout(iunit,nt)
              end do ! numDT_t
+             if (nt==1) then
+                TRunoff%erlateralno3(iunit) = TRunoff%erlateralno3(iunit) / TUnit%numDT_t(iunit)
+             end if
              TRunoff%erlateral(iunit,nt) = TRunoff%erlateral(iunit,nt) / TUnit%numDT_t(iunit)
           endif
        end do ! iunit
        endif  ! euler_calc
        end do ! nt
        call t_stopf('mosartr_subnetwork')    
+
+
+       ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'etoutno3: ', & 
+                                     ! minval(TRunoff%etoutno3(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%etoutno3(rtmCTL%begr:rtmCTL%endr))
+       ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'etinno3: ', & 
+                                     ! minval(TRunoff%etinno3(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%etinno3(rtmCTL%begr:rtmCTL%endr))
 
        !------------------
        ! upstream interactions
@@ -121,28 +169,34 @@ MODULE MOSART_physics_mod
 
        call t_startf('mosartr_SMeroutUp')    
        TRunoff%eroutUp = 0._r8
+       TRunoff%eroutno3Up = 0._r8
 #ifdef NO_MCT
        do iunit=rtmCTL%begr,rtmCTL%endr
        do k=1,TUnit%nUp(iunit)
           unitUp = Tunit%iUp(iunit,k)
           do nt=1,nt_rtm
              TRunoff%eroutUp(iunit,nt) = TRunoff%eroutUp(iunit,nt) + TRunoff%erout(unitUp,nt)
+             if (nt==1) TRunoff%eroutno3Up(iunit) = TRunoff%eroutno3Up(iunit) + TRunoff%eroutno3(unitUp) 
           end do
        end do
        end do
 #else
        !--- copy erout into avsrc_eroutUp ---
        call mct_avect_zero(avsrc_eroutUp)
+       call mct_avect_zero(avsrc_eroutno3Up)	   
        cnt = 0
        do iunit = rtmCTL%begr,rtmCTL%endr
           cnt = cnt + 1
           do nt = 1,nt_rtm
              avsrc_eroutUp%rAttr(nt,cnt) = TRunoff%erout(iunit,nt)
+			 if (nt==1) avsrc_eroutno3Up%rAttr(nt,cnt) = TRunoff%eroutno3(iunit)
           enddo
        enddo
        call mct_avect_zero(avdst_eroutUp)
+       call mct_avect_zero(avdst_eroutno3Up)
 
        call mct_sMat_avMult(avsrc_eroutUp, sMatP_eroutUp, avdst_eroutUp)
+       call mct_sMat_avMult(avsrc_eroutno3Up, sMatP_eroutno3Up, avdst_eroutno3Up)
 
        !--- add mapped eroutUp to TRunoff ---
        cnt = 0
@@ -150,6 +204,7 @@ MODULE MOSART_physics_mod
           cnt = cnt + 1
           do nt = 1,nt_rtm
              TRunoff%eroutUp(iunit,nt) = avdst_eroutUp%rAttr(nt,cnt)
+             if (nt==1) TRunoff%eroutno3Up(iunit) = avdst_eroutno3Up%rAttr(nt,cnt)
           enddo
        enddo
 #endif
@@ -157,6 +212,9 @@ MODULE MOSART_physics_mod
 
        TRunoff%eroutup_avg = TRunoff%eroutup_avg + TRunoff%eroutUp
        TRunoff%erlat_avg   = TRunoff%erlat_avg   + TRunoff%erlateral
+
+       TRunoff%eroutno3up_avg = TRunoff%eroutno3up_avg + TRunoff%eroutno3Up
+       TRunoff%erlatno3_avg   = TRunoff%erlatno3_avg   + TRunoff%erlateralno3
 
        !------------------
        ! channel routing
@@ -169,38 +227,67 @@ MODULE MOSART_physics_mod
           if(TUnit%mask(iunit) > 0) then
              localDeltaT = Tctl%DeltaT/Tctl%DLevelH2R/TUnit%numDT_r(iunit)
              temp_erout = 0._r8
+             if (nt==1) temp_eroutno3 = 0._r8
              do k=1,TUnit%numDT_r(iunit)
-                call mainchannelRouting(iunit,nt,localDeltaT)    
+                call mainchannelRouting(iunit,nt,localDeltaT)
+                ! if (nt==1) then
+                ! if (masterproc) write(iulog, '(a25, i10, i6)'), 'Farshid:  ', ymd, tod
+				! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'eroutno3: ', & 
+                                     ! minval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr))
+				! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'erinno3: ', & 
+                                     ! minval(TRunoff%erinno3(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%erinno3(rtmCTL%begr:rtmCTL%endr))
+				! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'erlateralno3: ', & 
+                                     ! minval(TRunoff%erlateralno3(rtmCTL%begr:rtmCTL%endr)), &
+                                     ! maxval(TRunoff%erlateralno3(rtmCTL%begr:rtmCTL%endr))
+				! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'wr: ', & 
+                                     ! minval(TRunoff%wr(rtmCTL%begr:rtmCTL%endr,nt)), &
+                                     ! maxval(TRunoff%wr(rtmCTL%begr:rtmCTL%endr,nt))
+
+                ! end if
                 TRunoff%wr(iunit,nt) = TRunoff%wr(iunit,nt) + TRunoff%dwr(iunit,nt) * localDeltaT
+                if (nt==1) TRunoff%no3r(iunit) = TRunoff%no3r(iunit) + TRunoff%dno3r(iunit) * localDeltaT
+
 ! check for negative channel storage
 !                if(TRunoff%wr(iunit,1) < -1.e-10) then
 !                   write(iulog,*) 'Negative channel storage! ', iunit, TRunoff%wr(iunit,1)
 !                   call shr_sys_abort('mosart: negative channel storage')
 !                end if
-                call UpdateState_mainchannel(iunit,nt)
+                call UpdateState_mainchannel(iunit,nt) ! No need to update for NO3!
                 temp_erout = temp_erout + TRunoff%erout(iunit,nt) ! erout here might be inflow to some downstream subbasin, so treat it differently than erlateral
+                if (nt==1) temp_eroutno3 = temp_eroutno3 + TRunoff%eroutno3(iunit)
              end do
              temp_erout = temp_erout / TUnit%numDT_r(iunit)
+             if (nt==1) temp_eroutno3 = temp_eroutno3 / TUnit%numDT_r(iunit)
              TRunoff%erout(iunit,nt) = temp_erout
+             if (nt==1) TRunoff%eroutno3(iunit) = temp_eroutno3
              TRunoff%flow(iunit,nt) = TRunoff%flow(iunit,nt) - TRunoff%erout(iunit,nt)
+             if (nt==1) TRunoff%flowno3(iunit) = TRunoff%flowno3(iunit) - TRunoff%eroutno3(iunit)
           endif
        end do ! iunit
        endif  ! euler_calc
        end do ! nt
        negchan = min(negchan, minval(TRunoff%wr(:,:)))
+       if (nt==1) negchanno3 = min(negchanno3, minval(TRunoff%no3r(:)))
 
        call t_stopf('mosartr_chanroute')    
     end do
 
 ! check for negative channel storage
-    if (negchan < -1.e-10) then
-       write(iulog,*) 'Warning: Negative channel storage found! ',negchan
+    if (negchan < -1.e-10 .or. negchanno3 < -1.e-10) then
+       write(iulog,*) 'Warning: Negative channel storage/NO3 found! ',negchan
 !       call shr_sys_abort('mosart: negative channel storage')
     endif
     TRunoff%flow = TRunoff%flow / Tctl%DLevelH2R
     TRunoff%erout_prev = TRunoff%erout_prev / Tctl%DLevelH2R
     TRunoff%eroutup_avg = TRunoff%eroutup_avg / Tctl%DLevelH2R
     TRunoff%erlat_avg = TRunoff%erlat_avg / Tctl%DLevelH2R
+
+    TRunoff%flowno3 = TRunoff%flowno3 / Tctl%DLevelH2R
+    TRunoff%eroutno3_prev = TRunoff%eroutno3_prev / Tctl%DLevelH2R
+    TRunoff%eroutno3up_avg = TRunoff%eroutno3up_avg / Tctl%DLevelH2R
+    TRunoff%erlatno3_avg = TRunoff%erlatno3_avg / Tctl%DLevelH2R
 
   end subroutine Euler
 
@@ -215,12 +302,25 @@ MODULE MOSART_physics_mod
 
 !  !TRunoff%ehout(iunit,nt) = -CREHT(TUnit%hslp(iunit), TUnit%nh(iunit), TUnit%Gxr(iunit), TRunoff%yh(iunit,nt))
     TRunoff%ehout(iunit,nt) = -CREHT_nosqrt(TUnit%hslpsqrt(iunit), TUnit%nh(iunit), TUnit%Gxr(iunit), TRunoff%yh(iunit,nt))
+
+    if (nt==1) then 
+        ! TRunoff%ehoutno3(iunit) = TRunoff%ehout(iunit,nt) * TRunoff%no3h(iunit) / TRunoff%yh(iunit,nt)
+        TRunoff%ehoutno3(iunit) = TRunoff%ehout(iunit,nt) * TRunoff%no3h(iunit) * TUnit%Gxr(iunit)
+        if(TRunoff%ehoutno3(iunit) < 0._r8 .and. &
+           TRunoff%no3h(iunit) + (TRunoff%no3_runoff(iunit) + TRunoff%ehoutno3(iunit)) * theDeltaT < TINYVALUE) then
+           TRunoff%ehoutno3(iunit) = -(TRunoff%no3_runoff(iunit) + TRunoff%no3h(iunit) / theDeltaT)  
+        end if
+    end if
+ 	
     if(TRunoff%ehout(iunit,nt) < 0._r8 .and. &
        TRunoff%wh(iunit,nt) + (TRunoff%qsur(iunit,nt) + TRunoff%ehout(iunit,nt)) * theDeltaT < TINYVALUE) then
        TRunoff%ehout(iunit,nt) = -(TRunoff%qsur(iunit,nt) + TRunoff%wh(iunit,nt) / theDeltaT)  
     end if
-    TRunoff%dwh(iunit,nt) = (TRunoff%qsur(iunit,nt) + TRunoff%ehout(iunit,nt)) 
 
+    TRunoff%dwh(iunit,nt) = (TRunoff%qsur(iunit,nt) + TRunoff%ehout(iunit,nt))
+    if (nt==1) then
+       TRunoff%dno3h(iunit)  = (TRunoff%no3_runoff(iunit) + TRunoff%ehoutno3(iunit)) 
+    end if
   end subroutine hillslopeRouting
 
 !-----------------------------------------------------------------------
@@ -234,10 +334,25 @@ MODULE MOSART_physics_mod
 !  !if(TUnit%tlen(iunit) <= 1e100_r8) then ! if no tributaries, not subnetwork channel routing
     if(TUnit%tlen(iunit) <= TUnit%hlen(iunit)) then ! if no tributaries, not subnetwork channel routing
        TRunoff%etout(iunit,nt) = -TRunoff%etin(iunit,nt)
+       if (nt==1) then
+          TRunoff%etoutno3(iunit) = -TRunoff%etinno3(iunit)
+       end if 
     else
 !     !TRunoff%vt(iunit,nt) = CRVRMAN(TUnit%tslp(iunit), TUnit%nt(iunit), TRunoff%rt(iunit,nt))
        TRunoff%vt(iunit,nt) = CRVRMAN_nosqrt(TUnit%tslpsqrt(iunit), TUnit%nt(iunit), TRunoff%rt(iunit,nt))
        TRunoff%etout(iunit,nt) = -TRunoff%vt(iunit,nt) * TRunoff%mt(iunit,nt)
+
+       if (nt==1) then
+          if (TRunoff%wt(iunit,nt) > 0._r8) then
+              TRunoff%etoutno3(iunit) = -TRunoff%vt(iunit,nt) * TRunoff%mt(iunit,nt) * TRunoff%no3t(iunit) / TRunoff%wt(iunit,nt)
+          else
+              TRunoff%etoutno3(iunit) = -TRunoff%etinno3(iunit)  ! not sure!
+          end if
+          if(TRunoff%no3t(iunit) + (TRunoff%etinno3(iunit) + TRunoff%etoutno3(iunit)) * theDeltaT < TINYVALUE) then
+             TRunoff%etoutno3(iunit) = -(TRunoff%etinno3(iunit) + TRunoff%no3t(iunit)/theDeltaT)
+          end if
+	   end if
+	   
        if(TRunoff%wt(iunit,nt) + (TRunoff%etin(iunit,nt) + TRunoff%etout(iunit,nt)) * theDeltaT < TINYVALUE) then
           TRunoff%etout(iunit,nt) = -(TRunoff%etin(iunit,nt) + TRunoff%wt(iunit,nt)/theDeltaT)
           if(TRunoff%mt(iunit,nt) > 0._r8) then
@@ -246,6 +361,9 @@ MODULE MOSART_physics_mod
        end if
     end if
     TRunoff%dwt(iunit,nt) = TRunoff%etin(iunit,nt) + TRunoff%etout(iunit,nt)
+    if (nt==1) then
+       TRunoff%dno3t(iunit) = TRunoff%etinno3(iunit) + TRunoff%etoutno3(iunit)	
+    end if
 
 ! check stability
 !    if(TRunoff%vt(iunit,nt) < -TINYVALUE .or. TRunoff%vt(iunit,nt) > 30) then
@@ -289,6 +407,7 @@ MODULE MOSART_physics_mod
 
     ! estimate the inflow from upstream units
     TRunoff%erin(iunit,nt) = 0._r8
+    if (nt==1) TRunoff%erinno3(iunit) = 0._r8
 
 ! tcraig, moved this out of the inner main channel loop to before main channel call
 ! now it's precomputed as TRunoff%eroutUp
@@ -296,18 +415,38 @@ MODULE MOSART_physics_mod
 !       TRunoff%erin(iunit,nt) = TRunoff%erin(iunit,nt) - TRunoff%erout(TUnit%iUp(iunit,k),nt)
 !    end do
     TRunoff%erin(iunit,nt) = TRunoff%erin(iunit,nt) - TRunoff%eroutUp(iunit,nt)
+    if (nt==1) TRunoff%erinno3(iunit) = TRunoff%erinno3(iunit) - TRunoff%eroutno3Up(iunit)
 
     ! estimate the outflow
     if(TUnit%rlen(iunit) <= 0._r8) then ! no river network, no channel routing
        TRunoff%vr(iunit,nt) = 0._r8
        TRunoff%erout(iunit,nt) = -TRunoff%erin(iunit,nt)-TRunoff%erlateral(iunit,nt)
+
+       if (nt==1) TRunoff%eroutno3(iunit) = -TRunoff%erinno3(iunit)-TRunoff%erlateralno3(iunit)
+
     else
        if(TUnit%areaTotal2(iunit)/TUnit%rwidth(iunit)/TUnit%rlen(iunit) > 1e6_r8) then
           TRunoff%erout(iunit,nt) = -TRunoff%erin(iunit,nt)-TRunoff%erlateral(iunit,nt)
+          if (nt==1) TRunoff%eroutno3(iunit) = -TRunoff%erinno3(iunit)-TRunoff%erlateralno3(iunit)
+
        else
 !        !TRunoff%vr(iunit,nt) = CRVRMAN(TUnit%rslp(iunit), TUnit%nr(iunit), TRunoff%rr(iunit,nt))
           TRunoff%vr(iunit,nt) = CRVRMAN_nosqrt(TUnit%rslpsqrt(iunit), TUnit%nr(iunit), TRunoff%rr(iunit,nt))
           TRunoff%erout(iunit,nt) = -TRunoff%vr(iunit,nt) * TRunoff%mr(iunit,nt)
+
+          if (nt==1)  then
+             if (TRunoff%wr(iunit,nt) > 0._r8) then 
+                TRunoff%eroutno3(iunit) = -TRunoff%vr(iunit,nt) * TRunoff%mr(iunit,nt) * TRunoff%no3r(iunit) / TRunoff%wr(iunit,nt)
+             else
+                TRunoff%eroutno3(iunit) = -TRunoff%erinno3(iunit)-TRunoff%erlateralno3(iunit) ! not sure!!!
+             end if 
+
+             if(-TRunoff%eroutno3(iunit) > TINYVALUE .and. TRunoff%no3r(iunit) + &
+               (TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)) * theDeltaT < TINYVALUE) then
+               TRunoff%eroutno3(iunit) = -(TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%no3r(iunit) / theDeltaT)
+             end if
+          end  if
+		  
           if(-TRunoff%erout(iunit,nt) > TINYVALUE .and. TRunoff%wr(iunit,nt) + &
              (TRunoff%erlateral(iunit,nt) + TRunoff%erin(iunit,nt) + TRunoff%erout(iunit,nt)) * theDeltaT < TINYVALUE) then
              TRunoff%erout(iunit,nt) = -(TRunoff%erlateral(iunit,nt) + TRunoff%erin(iunit,nt) + TRunoff%wr(iunit,nt) / theDeltaT)
@@ -315,12 +454,26 @@ MODULE MOSART_physics_mod
                 TRunoff%vr(iunit,nt) = -TRunoff%erout(iunit,nt) / TRunoff%mr(iunit,nt)
              end if
           end if
+
        end if
     end if
 
     temp_gwl = TRunoff%qgwl(iunit,nt) * TUnit%area(iunit) * TUnit%frac(iunit)
            
     TRunoff%dwr(iunit,nt) = TRunoff%erlateral(iunit,nt) + TRunoff%erin(iunit,nt) + TRunoff%erout(iunit,nt) + temp_gwl
+    if (nt==1) then
+	    TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
+
+
+       if((TRunoff%no3r(iunit)/theDeltaT &
+            + TRunoff%dno3r(iunit)) < -TINYVALUE) then
+          write(iulog,*) 'mosart: ERROR main channel NO3 going negative: ', iunit, nt 
+          write(iulog,*) theDeltaT, TRunoff%no3r(iunit), &
+               TRunoff%no3r(iunit)/theDeltaT, TRunoff%dno3r(iunit)
+          write(iulog,*) ' '
+        endif
+    end if
+
 
     if((TRunoff%wr(iunit,nt)/theDeltaT &
          + TRunoff%dwr(iunit,nt)) < -TINYVALUE) then
@@ -381,7 +534,7 @@ MODULE MOSART_physics_mod
     implicit none    
     integer, intent(in) :: iunit, nt
 
-    TRunoff%yh(iunit,nt) = TRunoff%wh(iunit,nt) !/ TUnit%area(iunit) / TUnit%frac(iunit) 
+    TRunoff%yh(iunit,nt) = TRunoff%wh(iunit,nt) !/ TUnit%area(iunit) / TUnit%frac(iunit)
 
   end subroutine updateState_hillslope
 
