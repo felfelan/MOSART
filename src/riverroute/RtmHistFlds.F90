@@ -9,7 +9,7 @@ module RtmHistFlds
 !
 ! !USES:
   use shr_kind_mod   , only: r8 => shr_kind_r8
-  use RunoffMod      , only : rtmCTL
+  use RunoffMod      , only : rtmCTL, TRunoff
   use RtmHistFile    , only : RtmHistAddfld, RtmHistPrintflds
   use rof_cpl_indices, only : nt_rtm, rtm_tracers  
 
@@ -50,6 +50,14 @@ contains
          avgflag='A', long_name='NO3 Discharge Rate', &
          ptr_rof=rtmCTL%no3_DisLand, default='active')
 
+    call RtmHistAddfld (fname='SMIN_NO3_RUNOFF_FROM_COUPLER', units='gN/s',  &
+         avgflag='A', long_name='Amount of mineral runoff NO3 from lnd (total flux received from coupler)', &
+         ptr_rof=rtmCTL%no3_runoff, default='active')
+
+    call RtmHistAddfld (fname='SMIN_NO3_LEACHED_FROM_COUPLER', units='gN/s',  &
+         avgflag='A', long_name='Amount of mineral leached NO3 from lnd (total flux received from coupler)', &
+         ptr_rof=rtmCTL%no3_leached, default='active')
+
     call RtmHistAddfld (fname='RIVER_DISCHARGE_TO_OCEAN'//'_'//trim(rtm_tracers(1)), units='m3/s',  &
          avgflag='A', long_name='MOSART river discharge into ocean: '//trim(rtm_tracers(1)), &
          ptr_rof=rtmCTL%runoffocn_nt1, default='inactive')
@@ -84,7 +92,31 @@ contains
 
     call RtmHistAddfld (fname='STORAGE_MCH', units='m3',  &
          avgflag='A', long_name='MOSART main channelstorage', &
-         ptr_rof=rtmCTL%volr_mch, default='inactive')
+         ptr_rof=rtmCTL%volr_mch, default='active')
+
+    call RtmHistAddfld (fname='NO3_STORAGE_MCH', units='gN',  &
+         avgflag='A', long_name='MOSART main channel NO3 storage', &
+         ptr_rof=rtmCTL%no3r, default='active')
+
+    call RtmHistAddfld (fname='NO3_Hillslope', units='gN/m2',  &
+         avgflag='A', long_name='MOSART Hillslope NO3 storage', &
+         ptr_rof=rtmCTL%no3h, default='active')
+
+    call RtmHistAddfld (fname='NO3_SubN', units='gN',  &
+         avgflag='A', long_name='MOSART sub-network NO3 storage', &
+         ptr_rof=rtmCTL%no3t, default='active')
+
+    call RtmHistAddfld (fname='NO3_etoutno3', units='gN/s',  &
+         avgflag='A', long_name='MOSART Flow Out of the Sub-network', &
+         ptr_rof=TRunoff%etoutno3, default='active')
+
+    call RtmHistAddfld (fname='NO3_etinno3', units='gN/s',  &
+         avgflag='A', long_name='MOSART Flow In of the Sub-network', &
+         ptr_rof=TRunoff%etinno3, default='active')
+
+    call RtmHistAddfld (fname='NO3_STORAGE', units='gN',  &
+         avgflag='A', long_name='MOSART NO3 storage', &
+         ptr_rof=rtmCTL%volno3, default='active')
 
     call RtmHistAddfld (fname='DVOLRDT_LND'//'_'//trim(rtm_tracers(1)), units='m3/s',  &
          avgflag='A', long_name='MOSART land change in storage: '//trim(rtm_tracers(1)), &
@@ -104,7 +136,7 @@ contains
 
     call RtmHistAddfld (fname='QSUR'//'_'//trim(rtm_tracers(1)), units='m3/s',  &
          avgflag='A', long_name='MOSART input surface runoff: '//trim(rtm_tracers(1)), &
-         ptr_rof=rtmCTL%qsur_nt1, default='inactive')
+         ptr_rof=rtmCTL%qsur_nt1, default='active')
 
     call RtmHistAddfld (fname='QSUR'//'_'//trim(rtm_tracers(2)), units='m3/s',  &
          avgflag='A', long_name='MOSART input surface runoff: '//trim(rtm_tracers(2)), &
@@ -112,7 +144,7 @@ contains
 
     call RtmHistAddfld (fname='QSUB'//'_'//trim(rtm_tracers(1)), units='m3/s',  &
          avgflag='A', long_name='MOSART input subsurface runoff: '//trim(rtm_tracers(1)), &
-         ptr_rof=rtmCTL%qsub_nt1, default='inactive')
+         ptr_rof=rtmCTL%qsub_nt1, default='active')
 
     call RtmHistAddfld (fname='QSUB'//'_'//trim(rtm_tracers(2)), units='m3/s',  &
          avgflag='A', long_name='MOSART input subsurface runoff: '//trim(rtm_tracers(2)), &
