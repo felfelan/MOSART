@@ -26,11 +26,19 @@ module RunoffMod
 
   type(mct_sMatP),public :: sMatP_direct  ! sparse matrix plus for direct to outlet flow
   type(mct_avect),public :: avsrc_direct  ! src avect for SM mult direct to outlet flow
+                                          ! FFelfelani: source attribute vector for sparse
+										  ! matrix multiplication
+										 
   type(mct_avect),public :: avdst_direct  ! dst avect for SM mult direct to outlet flow
 
   type(mct_sMatP),public :: sMatP_eroutUp ! sparse matrix plus for eroutUp calc
   type(mct_avect),public :: avsrc_eroutUp ! src avect for SM mult eroutUp calc
   type(mct_avect),public :: avdst_eroutUp ! dst avect for SM mult eroutUp calc
+
+  type(mct_sMatP),public :: sMatP_eroutno3Up ! sparse matrix plus for eroutno3Up calc
+  type(mct_avect),public :: avsrc_eroutno3Up ! src avect for SM mult eroutno3Up calc
+  type(mct_avect),public :: avdst_eroutno3Up ! dst avect for SM mult eroutno3Up calc
+
 
   public :: runoff_flow
   type runoff_flow
@@ -70,10 +78,18 @@ module RunoffMod
      real(r8), pointer :: wr(:,:)          ! MOSART main channel water storage (m3)
      real(r8), pointer :: erout(:,:)       ! MOSART flow out of the main channel, instantaneous (m3/s)
 
+     real(r8), pointer :: no3h(:)          ! MOSART hillslope NO3 storage (gN/m2??)
+     real(r8), pointer :: no3t(:)          ! MOSART sub-network NO3 storage (gN)
+     real(r8), pointer :: no3r(:)          ! MOSART main channel NO3 storage (gN)
+
+
      ! inputs
      real(r8), pointer :: qsur(:,:)        ! coupler surface forcing [m3/s]
      real(r8), pointer :: qsub(:,:)        ! coupler subsurface forcing [m3/s]
      real(r8), pointer :: qgwl(:,:)        ! coupler glacier/wetland/lake forcing [m3/s]
+
+     real(r8), pointer :: no3_runoff(:)    ! coupler N runoff [gN/s: gN/m2/s * m2 (area)]
+     real(r8), pointer :: no3_leached(:)   ! coupler N leached [gN/s]
 
      !    - outputs
      real(r8), pointer :: flood(:)         ! coupler return flood water sent back to clm [m3/s]
@@ -83,9 +99,15 @@ module RunoffMod
      real(r8), pointer :: qirrig(:)        ! coupler irrigation [m3/s]
      real(r8), pointer :: qirrig_actual(:) ! minimum of irrigation and available main channel storage
 
-     real(r8), pointer :: no3_runoff(:)    ! coupler N runoff [gN/s: gN/m2/s * m2 (area)]
-     real(r8), pointer :: no3_leached(:)   ! coupler N leached [gN/s]	 
+     real(r8), pointer :: eroutno3(:)       ! MOSART NO3 flow out of the main channel, instantaneous (gN/s)	 
      real(r8), pointer :: no3_DisLand(:)    ! N Discharge Rate for land [gN/s]
+     real(r8), pointer :: no3_DisOcean(:)   ! N Discharge Rate for ocean [gN/s]
+     real(r8), pointer :: no3_Dis(:)        ! coupler return mosart basin derived NO3 flow [gN/s]
+
+     real(r8), pointer :: dvolno3dt(:)     ! RTM change in NO3 storage (gN/m2/s ??)
+     real(r8), pointer :: dvolno3dtlnd(:)  ! dvolno3dt masked for land (gN/m2/s ??)
+     real(r8), pointer :: dvolno3dtocn(:)  ! dvolno3dt masked for ocn  (gN/m2/s ??)
+     real(r8), pointer :: volno3(:)        ! NO3 storage (gN)
 	 
      !    - history (currently needed)
      real(r8), pointer :: runofflnd_nt1(:)
@@ -212,10 +234,19 @@ module RunoffMod
      real(r8), pointer :: qsur(:,:)    ! Surface runoff generated from hillslope, [m/s]
      real(r8), pointer :: qsub(:,:)    ! Subsurface runoff generated from hillslope, [m/s]
      real(r8), pointer :: qgwl(:,:)    ! gwl runoff term from glacier, wetlands and lakes, [m/s]
+
+     real(r8), pointer :: no3_runoff(:)    ! coupler N runoff [gN/m2/s: gN/s/m2 (area)]
+     real(r8), pointer :: no3_leached(:)   ! coupler N leached [gN/m2/s]
+
+     real(r8), pointer :: no3h(:)      ! MOSART hillslope NO3 storage (gN/m2 ??)
+     real(r8), pointer :: dno3h(:)     ! change of hillslope NO3 storage, [gN/m2/s]
+
      !! fluxes
      real(r8), pointer :: ehout(:,:)   ! overland flow from hillslope into the sub-channel, [m/s]
      real(r8), pointer :: asat(:,:)    ! saturated area fraction from hillslope, [-]
      real(r8), pointer :: esat(:,:)    ! evaporation from saturated area fraction at hillslope, [m/s]
+
+     real(r8), pointer :: ehoutno3(:)   ! overland NO3 flow from hillslope into the sub-channel, [gN/m2/s]
 
      ! subnetwork channel
      !! states
@@ -228,10 +259,17 @@ module RunoffMod
      real(r8), pointer :: pt(:,:)      ! wetness perimeter, [m]
      real(r8), pointer :: vt(:,:)      ! flow velocity, [m/s]
      real(r8), pointer :: tt(:,:)      ! mean travel time of the water within the channel, [s]
+
+     real(r8), pointer :: no3t(:)      ! MOSART sub-network NO3 storage (gN ??)
+     real(r8), pointer :: dno3t(:)     ! change of NO3 storage (gN ??)
+
      !! fluxes
      real(r8), pointer :: tevap(:,:)   ! evaporation, [m/s]
      real(r8), pointer :: etin(:,:)    ! lateral inflow from hillslope, including surface and subsurface runoff generation components, [m3/s]
      real(r8), pointer :: etout(:,:)   ! discharge from sub-network into the main reach, [m3/s]
+
+     real(r8), pointer :: etinno3(:)    ! lateral NO3 inflow from hillslope, including from surface and subsurface runoff generation components, [gN/s]
+     real(r8), pointer :: etoutno3(:)   ! NO3 discharge from sub-network into the main reach, [gN/s]
 
      ! main channel
      !! states
@@ -244,19 +282,33 @@ module RunoffMod
      real(r8), pointer :: pr(:,:)      ! wetness perimeter, [m]
      real(r8), pointer :: vr(:,:)      ! flow velocity, [m/s]
      real(r8), pointer :: tr(:,:)      ! mean travel time of the water within the channel, [s]
+
+     real(r8), pointer :: no3r(:)      ! MOSART main channel NO3 storage (gN ??)
+     real(r8), pointer :: dno3r(:)     ! change of NO3 storage, [gN ??]
+	 
      !! exchange fluxes
-     real(r8), pointer :: erlg(:,:)    ! evaporation, [m/s]
+     real(r8), pointer :: erlg(:,:)      ! evaporation, [m/s]
      real(r8), pointer :: erlateral(:,:) ! lateral flow from hillslope, including surface and subsurface runoff generation components, [m3/s]
      real(r8), pointer :: erin(:,:)    ! inflow from upstream links, [m3/s]
      real(r8), pointer :: erout(:,:)   ! outflow into downstream links, [m3/s]
-     real(r8), pointer :: erout_prev(:,:) ! outflow into downstream links from previous timestep, [m3/s]
-     real(r8), pointer :: eroutUp(:,:) ! outflow sum of upstream gridcells, instantaneous (m3/s)
+     real(r8), pointer :: erout_prev(:,:)  ! outflow into downstream links from previous timestep, [m3/s]
+     real(r8), pointer :: eroutUp(:,:)     ! outflow sum of upstream gridcells, instantaneous (m3/s)
      real(r8), pointer :: eroutUp_avg(:,:) ! outflow sum of upstream gridcells, average [m3/s]
-     real(r8), pointer :: erlat_avg(:,:) ! erlateral average [m3/s]
+     real(r8), pointer :: erlat_avg(:,:)   ! erlateral average [m3/s]
      real(r8), pointer :: flow(:,:)    ! streamflow from the outlet of the reach, [m3/s]
      real(r8), pointer :: erin1(:,:)   ! inflow from upstream links during previous step, used for Muskingum method, [m3/s]
      real(r8), pointer :: erin2(:,:)   ! inflow from upstream links during current step, used for Muskingum method, [m3/s]
      real(r8), pointer :: ergwl(:,:)   ! flux item for the adjustment of water balance residual in glacie, wetlands and lakes dynamics [m3/s]
+
+     real(r8), pointer :: erlateralno3(:) ! NO3 lateral flow from hillslope, including surface and subsurface runoff generation components, [gN/s]
+     real(r8), pointer :: erinno3(:)      ! NO3 inflow from upstream links, [gN/s]
+     real(r8), pointer :: eroutno3(:)     ! NO3 outflow into downstream links, [gN/s]
+     real(r8), pointer :: eroutno3_prev(:)  ! NO3 outflow into downstream links from previous timestep, [gN/s]
+     real(r8), pointer :: eroutno3Up(:)     ! NO3 outflow sum of upstream gridcells, instantaneous (gN/s)
+     real(r8), pointer :: eroutno3Up_avg(:) ! NO3 outflow sum of upstream gridcells, average [gN/s]
+     real(r8), pointer :: erlatno3_avg(:)   ! NO3 erlateral average [gN/s]
+
+     real(r8), pointer :: flowno3(:)      ! NO3 streamflow from the outlet of the reach, [gN/s ???]
 
      !! for Runge-Kutta algorithm
      real(r8), pointer :: wrtemp(:,:)  ! temporary storage item, for 4th order Runge-Kutta  algorithm;
@@ -345,9 +397,19 @@ contains
              rtmCTL%qgwl(begr:endr,nt_rtm),       &
              rtmCTL%qirrig(begr:endr),            &
              rtmCTL%qirrig_actual(begr:endr),     &
-             rtmCTL%no3_runoff(begr:endr),     &
+             rtmCTL%eroutno3(begr:endr),      &
+             rtmCTL%no3_runoff(begr:endr),      &
              rtmCTL%no3_leached(begr:endr),     &
              rtmCTL%no3_DisLand(begr:endr),     &
+             rtmCTL%no3_DisOcean(begr:endr),    &
+             rtmCTL%no3_Dis(begr:endr),         &
+             rtmCTL%dvolno3dt(begr:endr),       &
+             rtmCTL%dvolno3dtlnd(begr:endr),    &
+             rtmCTL%dvolno3dtocn(begr:endr),    &
+             rtmCTL%volno3(begr:endr),          &
+             rtmCTL%no3h(begr:endr),         &
+             rtmCTL%no3t(begr:endr),         &
+             rtmCTL%no3r(begr:endr),         &
              stat=ier)
     if (ier /= 0) then
        write(iulog,*)'Rtmini ERROR allocation of runoff local arrays'
@@ -368,13 +430,20 @@ contains
     rtmCTL%qirrig_actual(:)= 0._r8
     rtmCTL%volr_mch(:)     = 0._r8
 
-    rtmCTL%no3_runoff(:)   = 0._r8
-    rtmCTL%no3_leached(:)  = 0._r8
-    rtmCTL%no3_DisLand(:)  = 0._r8
+    rtmCTL%no3_Dis(:)      = 0._r8
+    rtmCTL%no3_DisLand(:)  = spval
+    rtmCTL%no3_DisOcean(:) = spval
+    rtmCTL%dvolno3dt(:)    = 0._r8
+    rtmCTL%dvolno3dtlnd(:) = spval
+    rtmCTL%dvolno3dtocn(:) = spval
+    rtmCTL%volno3(:)       = 0._r8
 	
     rtmCTL%qsur(:,:)       = 0._r8
     rtmCTL%qsub(:,:)       = 0._r8
     rtmCTL%qgwl(:,:)       = 0._r8
+
+    rtmCTL%no3_runoff(:)   = 0._r8
+    rtmCTL%no3_leached(:)  = 0._r8
 
   end subroutine RunoffInit
 
