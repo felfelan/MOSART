@@ -37,7 +37,8 @@ module RtmMod
                                gsmap_r, &
                                SMatP_dnstrm, avsrc_dnstrm, avdst_dnstrm, &
                                SMatP_direct, avsrc_direct, avdst_direct, &
-                               SMatP_eroutUp, avsrc_eroutUp, avdst_eroutUp
+                               SMatP_eroutUp, avsrc_eroutUp, avdst_eroutUp, &
+                               sMatP_eroutno3Up, avsrc_eroutno3Up, avdst_eroutno3Up
   use MOSART_physics_mod, only : Euler
   use MOSART_physics_mod, only : updatestate_hillslope, updatestate_subnetwork, &
                                  updatestate_mainchannel
@@ -85,6 +86,12 @@ module RtmMod
   real(r8), save, pointer :: erout_prev(:,:) ! erout previous timestep (m3/s)
   real(r8), save, pointer :: eroutup_avg(:,:)! eroutup average over coupling period (m3/s)
   real(r8), save, pointer :: erlat_avg(:,:)  ! erlateral average over coupling period (m3/s)
+
+  real(r8), save, pointer :: flowno3(:)       ! mosart NO3 flow (gN/s)
+  real(r8), save, pointer :: eroutno3_prev(:) ! eroutno3 previous timestep (gN/s)
+  real(r8), save, pointer :: eroutno3up_avg(:)! eroutno3up average over coupling period (gN/s)
+  real(r8), save, pointer :: erlatno3_avg(:)  ! NO3 erlateral average over coupling period (gN/s)
+
 
 ! global MOSART grid
   real(r8),pointer :: rlatc(:)    ! latitude of 1d grid cell (deg)
@@ -931,15 +938,24 @@ contains
               erout_prev(rtmCTL%begr:rtmCTL%endr,nt_rtm), &
               eroutup_avg(rtmCTL%begr:rtmCTL%endr,nt_rtm), &
               erlat_avg(rtmCTL%begr:rtmCTL%endr,nt_rtm), &
+              flowno3    (rtmCTL%begr:rtmCTL%endr), &
+              eroutno3_prev(rtmCTL%begr:rtmCTL%endr), &
+              eroutno3up_avg(rtmCTL%begr:rtmCTL%endr), &
+              erlatno3_avg(rtmCTL%begr:rtmCTL%endr), &
               stat=ier)
     if (ier /= 0) then
        write(iulog,*) subname,' Allocation ERROR for flow'
        call shr_sys_abort(subname//' Allocationt ERROR flow')
     end if
-    flow(:,:)    = 0._r8
+    flow(:,:)       = 0._r8
     erout_prev(:,:) = 0._r8
-    eroutup_avg(:,:) = 0._r8
-    erlat_avg(:,:) = 0._r8
+    eroutup_avg(:,:)= 0._r8
+    erlat_avg(:,:)  = 0._r8
+
+    flowno3(:)       = 0._r8
+    eroutno3_prev(:) = 0._r8
+    eroutno3up_avg(:)= 0._r8
+    erlatno3_avg(:)  = 0._r8
 
     !-------------------------------------------------------
     ! Allocate runoff datatype 
@@ -1326,6 +1342,11 @@ contains
        TRunoff%wt   = rtmCTL%wt
        TRunoff%wr   = rtmCTL%wr
        TRunoff%erout= rtmCTL%erout
+
+       TRunoff%no3h   = rtmCTL%no3h
+       TRunoff%no3t   = rtmCTL%no3t
+       TRunoff%no3r   = rtmCTL%no3r
+       TRunoff%eroutno3= rtmCTL%eroutno3
     else
 !       do nt = 1,nt_rtm
 !       do nr = rtmCTL%begr,rtmCTL%endr
@@ -1343,6 +1364,10 @@ contains
        call UpdateState_mainchannel(nr,nt)
        rtmCTL%volr(nr,nt) = (TRunoff%wt(nr,nt) + TRunoff%wr(nr,nt) + &
                              TRunoff%wh(nr,nt)*rtmCTL%area(nr))
+       if (nt==1)  then
+           rtmCTL%volno3(nr) = (TRunoff%no3t(nr) + TRunoff%no3r(nr) + &
+                             TRunoff%no3h(nr)*rtmCTL%area(nr))
+       end if
     enddo
     enddo
 
@@ -1402,13 +1427,21 @@ contains
     real(r8) :: budget_terms(30,nt_rtm)     ! BUDGET terms
         ! BUDGET terms 1-10 are for volumes (m3)
         ! BUDGET terms 11-30 are for flows (m3/s)
+    real(r8) :: budgetno3_terms(30)         ! BUDGET terms for NO3
+        ! BUDGET terms 1-10 are for volumes (gN)
+        ! BUDGET terms 11-30 are for flows (gN/s)
     real(r8) :: budget_input, budget_output, budget_volume, budget_total, &
+                budgetno3_input, budgetno3_output, budgetno3_volume, budgetno3_total, &
+                budgetno3_euler, budgetno3_eroutlag, &
                 budget_euler, budget_eroutlag
     real(r8),save :: budget_accum(nt_rtm)   ! BUDGET accumulator over run
     integer ,save :: budget_accum_cnt       ! counter for budget_accum
-    real(r8) :: budget_global(30,nt_rtm)    ! global budget sum
+    real(r8),save :: budgetno3_accum           ! NO3 BUDGET accumulator over run	
+    integer ,save :: budgetno3_accum_cnt       ! counter for budgetno3_accum
+    real(r8) :: budget_global(30,nt_rtm), budgetno3_global(30)    ! global budget sum
     logical  :: budget_check                ! do global budget check
     real(r8) :: volr_init                   ! temporary storage to compute dvolrdt
+    real(r8) :: volno3_init                 ! temporary storage to compute dvolno3dt
     real(r8),parameter :: budget_tolerance = 1.0e-6   ! budget tolerance, m3/day
     logical  :: abort                       ! abort flag
     real(r8) :: sum1,sum2
@@ -1446,6 +1479,8 @@ contains
     if (first_call) then
        budget_accum = 0._r8
        budget_accum_cnt = 0
+       budgetno3_accum = 0._r8
+       budgetno3_accum_cnt = 0
        delt_save    = delt_mosart
        if (masterproc) write(iulog,'(2a,g20.12)') trim(subname),' MOSART coupling period ',delt_coupling
     end if
@@ -1454,11 +1489,18 @@ contains
     if (day == 1 .and. mon == 1) budget_check = .true.
     if (tod == 0) budget_check = .true.
     budget_terms = 0._r8
+    budgetno3_terms = 0._r8
 
     flow = 0._r8
     erout_prev = 0._r8
     eroutup_avg = 0._r8
     erlat_avg = 0._r8
+
+    flowno3 = 0._r8
+    eroutno3_prev = 0._r8
+    eroutno3up_avg = 0._r8
+    erlatno3_avg = 0._r8
+
     rtmCTL%runoff = 0._r8
     rtmCTL%direct = 0._r8
     rtmCTL%flood = 0._r8
@@ -1468,6 +1510,13 @@ contains
     rtmCTL%dvolrdt = 0._r8
     rtmCTL%dvolrdtlnd = spval
     rtmCTL%dvolrdtocn = spval
+
+    rtmCTL%no3_Dis = 0._r8
+    rtmCTL%no3_DisLand = spval
+	rtmCTL%no3_DisOcean = spval
+	rtmCTL%dvolno3dt = 0._r8
+	rtmCTL%dvolno3dtlnd = spval
+	rtmCTL%dvolno3dtocn = spval
 
     ! BUDGET 
     ! BUDGET terms 1-10 are for volumes (m3)
@@ -1488,6 +1537,16 @@ contains
           if (nt==1) then 
              budget_terms(16,nt) = budget_terms(16,nt) + rtmCTL%qirrig(nr)
              budget_terms(17,nt) = budget_terms(17,nt) + rtmCTL%qirrig(nr)
+
+             budgetno3_terms( 1) = budgetno3_terms( 1) + rtmCTL%volno3(nr)
+             budgetno3_terms( 3) = budgetno3_terms( 3) + TRunoff%no3t(nr)
+             budgetno3_terms( 5) = budgetno3_terms( 5) + TRunoff%no3r(nr)
+             budgetno3_terms( 7) = budgetno3_terms( 7) + TRunoff%no3h(nr)*rtmCTL%area(nr)
+             budgetno3_terms(13) = budgetno3_terms(13) + rtmCTL%no3_runoff(nr)
+             budgetno3_terms(14) = budgetno3_terms(14) + rtmCTL%no3_leached(nr)
+             ! budget_terms(15,nt) = budget_terms(15,nt) + rtmCTL%qgwl(nr,nt)
+             budgetno3_terms(17) = budgetno3_terms(17) + rtmCTL%no3_runoff(nr) &
+                  + rtmCTL%no3_leached(nr)
           endif
        enddo
        enddo
@@ -1500,7 +1559,10 @@ contains
        TRunoff%qsur(nr,nt) = rtmCTL%qsur(nr,nt)
        TRunoff%qsub(nr,nt) = rtmCTL%qsub(nr,nt)
        TRunoff%qgwl(nr,nt) = rtmCTL%qgwl(nr,nt)
+
     enddo
+    TRunoff%no3_runoff(nr)  = rtmCTL%no3_runoff(nr)
+    TRunoff%no3_leached(nr) = rtmCTL%no3_leached(nr)	
     enddo
 
     !-----------------------------------
@@ -1812,6 +1874,11 @@ contains
           budget_terms(20,nt) = budget_terms(20,nt) + TRunoff%qsur(nr,nt) &
              + TRunoff%qsub(nr,nt) + TRunoff%qgwl(nr,nt)
           budget_terms(29,nt) = budget_terms(29,nt) + TRunoff%qgwl(nr,nt)
+		  
+          if (nt==1) then
+             budgetno3_terms(20) = budgetno3_terms(20) + TRunoff%no3_runoff(nr) &
+                + TRunoff%no3_leached(nr)	  
+          end if
        enddo
        enddo
        call t_stopf('mosartr_budget')
@@ -1822,9 +1889,36 @@ contains
        TRunoff%qsur(nr,nt) = TRunoff%qsur(nr,nt) / rtmCTL%area(nr)
        TRunoff%qsub(nr,nt) = TRunoff%qsub(nr,nt) / rtmCTL%area(nr)
        TRunoff%qgwl(nr,nt) = TRunoff%qgwl(nr,nt) / rtmCTL%area(nr)
+
+	   if (nt==1) then
+          TRunoff%no3_runoff(nr)  = TRunoff%no3_runoff(nr) / rtmCTL%area(nr)
+          TRunoff%no3_leached(nr) = TRunoff%no3_leached(nr) / rtmCTL%area(nr)
+       end if 
+ 
     enddo
     enddo
 
+    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'TRunoff%no3_runoff: ', & 
+                                     ! minval(TRunoff%no3_runoff(rtmCTL%begr:rtmCTL%endr, 1)), &
+                                     ! maxval(TRunoff%no3_runoff(rtmCTL%begr:rtmCTL%endr, 1))
+
+    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'TRunoff%no3_leached: ', & 
+                                     ! minval(TRunoff%no3_leached(rtmCTL%begr:rtmCTL%endr, 1)), &
+                                     ! maxval(TRunoff%no3_leached(rtmCTL%begr:rtmCTL%endr, 1))
+
+
+    ! if (masterproc) then 
+        ! write(iulog, '(a25, i10, i6)') ,'FarshidBefore: ', ymd, tod 
+
+        ! write(iulog, '(a25,f20.2, f20.2)'), 'FarshidBefore flowno3: ', &
+                                            ! minval(flowno3(rtmCTL%begr:rtmCTL%endr)), &
+                                            ! maxval(flowno3(rtmCTL%begr:rtmCTL%endr))
+
+        ! write(iulog, '(a25,f20.2, f20.2)'), 'FarshidBefore eroutno3: ', &
+                                            ! minval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr)), &
+                                            ! maxval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr))
+
+    ! end if
     do ns = 1,nsub
 
        call t_startf('mosartr_euler')
@@ -1879,9 +1973,29 @@ contains
           eroutup_avg(nr,nt) = eroutup_avg(nr,nt) + TRunoff%eroutup_avg(nr,nt)
           erlat_avg(nr,nt) = erlat_avg(nr,nt) + TRunoff%erlat_avg(nr,nt)
        enddo
+       if (nt==1) then
+          do nr = rtmCTL%begr,rtmCTL%endr
+             flowno3(nr) = flowno3(nr) + TRunoff%flowno3(nr)
+             eroutno3_prev(nr) = eroutno3_prev(nr) + TRunoff%eroutno3_prev(nr)
+             eroutno3up_avg(nr) = eroutno3up_avg(nr) + TRunoff%eroutno3up_avg(nr)
+             erlatno3_avg(nr) = erlatno3_avg(nr) + TRunoff%erlatno3_avg(nr)
+          enddo
+       end if
        enddo
 
     enddo ! nsub
+
+    if (masterproc) then 
+        write(iulog, '(a25, i10, i6)'), 'FarshidAfter ymd, tod: ', ymd, tod 
+        write(iulog, '(a25,f20.2, f20.2)'), 'FarshidAfter flowno3: ', &
+                                            minval(flowno3(rtmCTL%begr:rtmCTL%endr)), &
+                                            maxval(flowno3(rtmCTL%begr:rtmCTL%endr))
+        ! write(iulog, '(a25,f20.2, f20.2)'), 'FarshidAfter eroutno3: ', &
+                                            ! minval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr)), &
+                                            ! maxval(TRunoff%eroutno3(rtmCTL%begr:rtmCTL%endr))
+
+
+    end if
 
     !-----------------------------------
     ! average flow over subcycling
@@ -1892,6 +2006,11 @@ contains
     eroutup_avg = eroutup_avg / float(nsub)
     erlat_avg   = erlat_avg   / float(nsub)
 
+    flowno3        = flowno3        / float(nsub)
+    eroutno3_prev  = eroutno3_prev  / float(nsub)
+    eroutno3up_avg = eroutno3up_avg / float(nsub)
+    erlatno3_avg   = erlatno3_avg   / float(nsub)
+
     !-----------------------------------
     ! update states when subsycling completed
     !-----------------------------------
@@ -1900,6 +2019,11 @@ contains
     rtmCTL%wt      = TRunoff%wt
     rtmCTL%wr      = TRunoff%wr
     rtmCTL%erout   = TRunoff%erout
+
+    rtmCTL%no3h      = TRunoff%no3h
+    rtmCTL%no3t      = TRunoff%no3t
+    rtmCTL%no3r      = TRunoff%no3r
+    rtmCTL%eroutno3  = TRunoff%eroutno3
 
     do nt = 1,nt_rtm
     do nr = rtmCTL%begr,rtmCTL%endr
@@ -1919,6 +2043,25 @@ contains
           rtmCTL%dvolrdtocn(nr,nt)= rtmCTL%dvolrdt(nr,nt)
        endif
     enddo
+    if (nt==1) then
+       do nr = rtmCTL%begr,rtmCTL%endr
+          volno3_init = rtmCTL%volno3(nr)
+          rtmCTL%volno3(nr) = (TRunoff%no3t(nr) + TRunoff%no3r(nr) + &
+                             TRunoff%no3h(nr)*rtmCTL%area(nr))
+          rtmCTL%dvolno3dt(nr) = (rtmCTL%volno3(nr) - volno3_init) / delt_coupling
+          rtmCTL%no3_Dis(nr) = flowno3(nr)
+
+          !rtmCTL%runofftot(nr,nt) = rtmCTL%direct(nr,nt)
+          if (rtmCTL%mask(nr) == 1) then
+             rtmCTL%no3_DisLand(nr) = rtmCTL%no3_Dis(nr)
+             rtmCTL%dvolno3dtlnd(nr)= rtmCTL%dvolno3dt(nr)
+          elseif (rtmCTL%mask(nr) >= 2) then
+             rtmCTL%no3_DisOcean(nr) = rtmCTL%no3_Dis(nr)
+             !rtmCTL%runofftot(nr,nt) = rtmCTL%runofftot(nr,nt) + rtmCTL%runoff(nr,nt)
+             rtmCTL%dvolno3dtocn(nr)= rtmCTL%dvolno3dt(nr)
+          endif
+       enddo
+	endif
     enddo
 
     call t_stopf('mosartr_subcycling')
@@ -1951,6 +2094,27 @@ contains
           budget_terms(25,nt) = budget_terms(25,nt) - eroutup_avg(nr,nt)
           budget_terms(28,nt) = budget_terms(28,nt) - erlat_avg(nr,nt)
           budget_terms(22,nt) = budget_terms(22,nt) + rtmCTL%runoff(nr,nt) + rtmCTL%direct(nr,nt) + eroutup_avg(nr,nt) 
+
+          if (nt==1) then
+             budgetno3_terms( 2) = budgetno3_terms( 2) + rtmCTL%volno3(nr)
+             budgetno3_terms( 4) = budgetno3_terms( 4) + TRunoff%no3t(nr)
+             budgetno3_terms( 6) = budgetno3_terms( 6) + TRunoff%no3r(nr)
+             budgetno3_terms( 8) = budgetno3_terms( 8) + TRunoff%no3h(nr)*rtmCTL%area(nr)
+             ! budgetno3_terms(21) = budgetno3_terms(21) + rtmCTL%direct(nr)
+             if (rtmCTL%mask(nr) >= 2) then
+                budgetno3_terms(18) = budgetno3_terms(18) + rtmCTL%no3_Dis(nr)
+                budgetno3_terms(26) = budgetno3_terms(26) - eroutno3_prev(nr)
+                budgetno3_terms(27) = budgetno3_terms(27) + flowno3(nr)
+             else
+                budgetno3_terms(23) = budgetno3_terms(23) - eroutno3_prev(nr)
+                budgetno3_terms(24) = budgetno3_terms(24) + flowno3(nr)
+             endif
+             budgetno3_terms(25) = budgetno3_terms(25) - eroutno3up_avg(nr)
+             budgetno3_terms(28) = budgetno3_terms(28) - erlatno3_avg(nr)
+             ! budgetno3_terms(22) = budgetno3_terms(22) + rtmCTL%no3_Dis(nr) + rtmCTL%direct(nr) + eroutno3up_avg(nr)
+             budgetno3_terms(22) = budgetno3_terms(22) + rtmCTL%no3_Dis(nr) + eroutno3up_avg(nr)
+          end if
+
        enddo
        enddo
        nt = 1
@@ -1971,6 +2135,18 @@ contains
           budget_accum(nt) = budget_accum(nt) + budget_total
           budget_terms(30,nt) = budget_accum(nt)/budget_accum_cnt
        enddo
+
+       budgetno3_accum_cnt = budgetno3_accum_cnt + 1
+
+       budgetno3_volume = (budgetno3_terms( 2) - budgetno3_terms( 1)) / delt_coupling
+       budgetno3_input  = (budgetno3_terms(13) + budgetno3_terms(14) + &
+                        budgetno3_terms(15) + budgetno3_terms(16))
+       budgetno3_output = (budgetno3_terms(18) + budgetno3_terms(19) + &
+                        budgetno3_terms(21))
+       budgetno3_total  = budgetno3_volume - budgetno3_input + budgetno3_output
+       budgetno3_accum = budgetno3_accum + budgetno3_total
+       budgetno3_terms(30) = budgetno3_accum/budgetno3_accum_cnt
+
        call t_stopf('mosartr_budget')
 
     if (budget_check) then
@@ -1979,12 +2155,15 @@ contains
 
        ! convert fluxes from m3/s to m3 by mult by coupling_period
        budget_terms(11:30,:) = budget_terms(11:30,:) * delt_coupling
-
-       ! convert terms from m3 to million m3
+       budgetno3_terms(11:30) = budgetno3_terms(11:30) * delt_coupling
+	   
+       ! convert terms from m3 to million m3, and gN to million gN
        budget_terms(:,:) = budget_terms(:,:) * 1.0e-6_r8
-
+       budgetno3_terms(:) = budgetno3_terms(:) * 1.0e-6_r8
+	   
        ! global sum
        call shr_mpi_sum(budget_terms,budget_global,mpicom_rof,'mosart global budget',all=.false.)
+       call shr_mpi_sum(budgetno3_terms,budgetno3_global,mpicom_rof,'mosart global budget',all=.false.)
 
        ! write budget
        if (masterproc) then
@@ -2050,11 +2229,48 @@ contains
                endif
             endif
           enddo
+          write(iulog,'(2a,i10,i6)') trim(subname),' MOSART NO3 BUDGET diagnostics (million gN) for ',ymd,tod		  
+
+          budgetno3_volume = (budgetno3_global( 2) - budgetno3_global( 1))
+          budgetno3_input  = (budgetno3_global(13) + budgetno3_global(14) + &
+                           budgetno3_global(15))
+          budgetno3_output = (budgetno3_global(18) + budgetno3_global(19) + &
+                           budgetno3_global(21))
+          budgetno3_total  = budgetno3_volume - budgetno3_input + budgetno3_output
+          budgetno3_euler  = budgetno3_volume - budgetno3_global(20) + budgetno3_global(18)
+          budgetno3_eroutlag = budgetno3_global(23) - budgetno3_global(24)
+
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   volume   init = ',nt,budgetno3_global(1)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   volume  final = ',nt,budgetno3_global(2)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input surface = ',nt,budgetno3_global(13)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input subsurf = ',nt,budgetno3_global(14)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input gwl     = ',nt,budgetno3_global(15)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input irrig   = ',nt,budgetno3_global(16)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input total   = ',nt,budgetno3_global(17)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output flow   = ',nt,budgetno3_global(18)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output direct = ',nt,budgetno3_global(21)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output flood  = ',nt,budgetno3_global(19)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output total  = ',nt,budgetno3_global(22)
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   sum input     = ',nt,budgetno3_input
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   sum dvolume   = ',nt,budgetno3_volume
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   sum output    = ',nt,budgetno3_output
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   net (dv-i+o)  = ',nt,budgetno3_total
+          write(iulog,'(2a,i4,f22.6)') trim(subname),'   eul erout lag = ',nt,budgetno3_eroutlag
+
           write(iulog,'(a)') '----------------------------------- '
+
+          if ((budgetno3_total-budgetno3_eroutlag) > 1.0e-6) then
+             write(iulog,'(2a,i4)') trim(subname),' ***** BUDGET WARNING error gt 1. gN for nt = ', 1
+          endif
+          if ((budgetno3_total+budgetno3_eroutlag) >= 1.0e-6) then
+             if ((budgetno3_total-budgetno3_eroutlag)/(budgetno3_total+budgetno3_eroutlag) > 0.001_r8) then
+                write(iulog,'(2a,i4)') trim(subname),' ***** BUDGET WARNING out of balance for nt = ',1
+             endif
+          endif
        endif
 
        call t_stopf('mosartr_budget')
-    endif  ! budget_check
+    endif  ! budget_check 
 
     !-----------------------------------
     ! Write out MOSART history file
@@ -2449,8 +2665,23 @@ contains
      allocate (TRunoff%qgwl(begr:endr,nt_rtm))
      TRunoff%qgwl = 0._r8
 
+     allocate (TRunoff%no3_runoff(begr:endr))
+     TRunoff%no3_runoff = 0._r8
+
+     allocate (TRunoff%no3_leached(begr:endr))
+     TRunoff%no3_leached = 0._r8
+	 
+     allocate (TRunoff%no3h(begr:endr))
+     TRunoff%no3h = 0._r8
+
+     allocate (TRunoff%dno3h(begr:endr))
+     TRunoff%dno3h = 0._r8
+
      allocate (TRunoff%ehout(begr:endr,nt_rtm))
      TRunoff%ehout = 0._r8
+
+     allocate (TRunoff%ehoutno3(begr:endr))
+     TRunoff%ehoutno3 = 0._r8
 
      allocate (TRunoff%tarea(begr:endr,nt_rtm))
      TRunoff%tarea = 0._r8
@@ -2479,11 +2710,23 @@ contains
      allocate (TRunoff%tt(begr:endr,nt_rtm))
      TRunoff%tt = 0._r8
 
+     allocate (TRunoff%no3t(begr:endr))
+     TRunoff%no3t = 0._r8
+
+     allocate (TRunoff%dno3t(begr:endr))
+     TRunoff%dno3t = 0._r8
+
      allocate (TRunoff%etin(begr:endr,nt_rtm))
      TRunoff%etin = 0._r8
 
      allocate (TRunoff%etout(begr:endr,nt_rtm))
      TRunoff%etout = 0._r8
+
+     allocate (TRunoff%etinno3(begr:endr))
+     TRunoff%etinno3 = 0._r8
+
+     allocate (TRunoff%etoutno3(begr:endr))
+     TRunoff%etoutno3 = 0._r8
 
      allocate (TRunoff%rarea(begr:endr,nt_rtm))
      TRunoff%rarea = 0._r8
@@ -2511,6 +2754,12 @@ contains
 
      allocate (TRunoff%tr(begr:endr,nt_rtm))
      TRunoff%tr = 0._r8
+
+     allocate (TRunoff%no3r(begr:endr))
+     TRunoff%no3r = 0._r8
+
+     allocate (TRunoff%dno3r(begr:endr))
+     TRunoff%dno3r = 0._r8
 
      allocate (TRunoff%erlg(begr:endr,nt_rtm))
      TRunoff%erlg = 0._r8
@@ -2544,6 +2793,30 @@ contains
     
      allocate (TPara%c_twid(begr:endr))
      TPara%c_twid = 1.0_r8
+
+     allocate (TRunoff%erlateralno3(begr:endr))
+     TRunoff%erlateralno3 = 0._r8
+
+     allocate (TRunoff%erinno3(begr:endr))
+     TRunoff%erinno3 = 0._r8
+
+     allocate (TRunoff%eroutno3(begr:endr))
+     TRunoff%eroutno3 = 0._r8
+
+     allocate (TRunoff%eroutno3_prev(begr:endr))
+     TRunoff%eroutno3_prev = 0._r8
+
+     allocate (TRunoff%eroutno3Up(begr:endr))
+     TRunoff%eroutno3Up = 0._r8
+
+     allocate (TRunoff%eroutno3Up_avg(begr:endr))
+     TRunoff%eroutno3Up_avg = 0._r8
+
+     allocate (TRunoff%erlatno3_avg(begr:endr))
+     TRunoff%erlatno3_avg = 0._r8
+
+     allocate (TRunoff%flowno3(begr:endr))
+     TRunoff%flowno3 = 0._r8
 
      call pio_freedecomp(ncid, iodesc_dbl)
      call pio_freedecomp(ncid, iodesc_int)
@@ -2647,6 +2920,7 @@ contains
         enddo
 
         call mct_sMatP_Init(sMatP_eroutUp, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_eroutno3Up, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
 
      elseif (smat_option == 'Xonly' .or. smat_option == 'Yonly') then
         ! root initialization
@@ -2688,6 +2962,7 @@ contains
         call mct_avect_clean(avtmp)
 
         call mct_sMatP_Init(sMatP_eroutUp, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_eroutno3Up, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
 
      else
 
@@ -2704,6 +2979,9 @@ contains
      if ( masterproc ) write(iulog,*) trim(subname),' MOSART initialize avect ',trim(rList)
      call mct_aVect_init(avsrc_eroutUp,rList=rList,lsize=rtmCTL%lnumr)
      call mct_aVect_init(avdst_eroutUp,rList=rList,lsize=rtmCTL%lnumr)
+
+     call mct_aVect_init(avsrc_eroutno3Up,rList=rList,lsize=rtmCTL%lnumr)
+     call mct_aVect_init(avdst_eroutno3Up,rList=rList,lsize=rtmCTL%lnumr)
 
      lsize = mct_smat_gNumEl(sMatP_eroutUp%Matrix,mpicom_rof)
      if (masterproc) write(iulog,*) subname," Done initializing SmatP_eroutUp, nElements = ",lsize
@@ -2723,9 +3001,12 @@ contains
   ! initialize avdst to local area and add that to areatotal2
   cnt = 0
   call mct_avect_zero(avdst_eroutUp)
+  call mct_avect_zero(avdst_eroutno3Up)
+
   do nr = rtmCTL%begr,rtmCTL%endr
      cnt = cnt + 1
      avdst_eroutUp%rAttr(1,cnt) = rtmCTL%area(nr)
+     avdst_eroutno3Up%rAttr(1,cnt) = rtmCTL%area(nr)
      Tunit%areatotal2(nr) = avdst_eroutUp%rAttr(1,cnt)
   enddo
 
@@ -2739,14 +3020,19 @@ contains
      ! copy avdst to avsrc for next downstream step
      cnt = 0
      call mct_avect_zero(avsrc_eroutUp)
+     call mct_avect_zero(avsrc_eroutno3Up)
      do nr = rtmCTL%begr,rtmCTL%endr
         cnt = cnt + 1
         avsrc_eroutUp%rAttr(1,cnt) = avdst_eroutUp%rAttr(1,cnt)
+        avsrc_eroutno3Up%rAttr(1,cnt) = avdst_eroutno3Up%rAttr(1,cnt) ! seems avdst_eroutUp is just the cell area so far!
      enddo
 
      call mct_avect_zero(avdst_eroutUp)
+     call mct_avect_zero(avdst_eroutno3Up)
+
 
      call mct_sMat_avMult(avsrc_eroutUp, sMatP_eroutUp, avdst_eroutUp)
+     call mct_sMat_avMult(avsrc_eroutno3Up, sMatP_eroutno3Up, avdst_eroutno3Up)
 
      ! add avdst to areatot and compute new global sum
      cnt = 0
