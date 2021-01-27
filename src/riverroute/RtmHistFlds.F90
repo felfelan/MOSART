@@ -74,6 +74,10 @@ contains
          avgflag='A', long_name='MOSART total discharge into ocean: '//trim(rtm_tracers(2)), &
          ptr_rof=rtmCTL%runofftot_nt2, default='active')
 
+    call RtmHistAddfld (fname='TOTAL_NO3_DISCHARGE_TO_OCEAN', units='gN/s', &
+         avgflag='A', long_name='MOSART total NO3 discharge into ocean', &
+         ptr_rof=rtmCTL%no3_Distot, default='active')
+
     call RtmHistAddfld (fname='DIRECT_DISCHARGE_TO_OCEAN'//'_'//trim(rtm_tracers(1)), units='m3/s', &
          avgflag='A', long_name='MOSART direct discharge into ocean: '//trim(rtm_tracers(1)), &
          ptr_rof=rtmCTL%runoffdir_nt1, default='active')
@@ -81,6 +85,10 @@ contains
     call RtmHistAddfld (fname='DIRECT_DISCHARGE_TO_OCEAN'//'_'//trim(rtm_tracers(2)), units='m3/s', &
          avgflag='A', long_name='MOSART direct discharge into ocean: '//trim(rtm_tracers(2)), &
          ptr_rof=rtmCTL%runoffdir_nt2, default='active')
+
+    call RtmHistAddfld (fname='DIRECT_NO3_DISCHARGE_TO_OCEAN', units='gN/s', &
+         avgflag='A', long_name='MOSART direct NO3 discharge into ocean', &
+         ptr_rof=rtmCTL%directno3, default='active')
 
     call RtmHistAddfld (fname='STORAGE'//'_'//trim(rtm_tracers(1)), units='m3',  &
          avgflag='A', long_name='MOSART storage: '//trim(rtm_tracers(1)), &
