@@ -38,6 +38,7 @@ module RtmMod
                                SMatP_dnstrm, avsrc_dnstrm, avdst_dnstrm, &
                                SMatP_direct, avsrc_direct, avdst_direct, &
                                SMatP_eroutUp, avsrc_eroutUp, avdst_eroutUp, &
+                               SMatP_directno3, avsrc_directno3, avdst_directno3, &
                                sMatP_eroutno3Up, avsrc_eroutno3Up, avdst_eroutno3Up
   use MOSART_physics_mod, only : Euler
   use MOSART_physics_mod, only : updatestate_hillslope, updatestate_subnetwork, &
@@ -1199,6 +1200,7 @@ contains
        endif
 
        call mct_sMatP_Init(sMatP_direct, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
+       call mct_sMatP_Init(sMatP_directno3, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
 
     elseif (smat_option == 'Xonly' .or. smat_option == 'Yonly') then
 
@@ -1247,6 +1249,7 @@ contains
        call mct_avect_clean(avtmp)
 
        call mct_sMatP_Init(sMatP_direct, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
+       call mct_sMatP_Init(sMatP_directno3, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
 
     else
 
@@ -1263,6 +1266,9 @@ contains
     if ( masterproc ) write(iulog,*) trim(subname),' MOSART initialize avect ',trim(rList)
     call mct_aVect_init(avsrc_direct,rList=rList,lsize=rtmCTL%lnumr)
     call mct_aVect_init(avdst_direct,rList=rList,lsize=rtmCTL%lnumr)
+
+    call mct_aVect_init(avsrc_directno3,rList=rList,lsize=rtmCTL%lnumr)
+    call mct_aVect_init(avdst_directno3,rList=rList,lsize=rtmCTL%lnumr)
 
     lsize = mct_smat_gNumEl(sMatP_direct%Matrix,mpicom_rof)
     if (masterproc) write(iulog,*) subname," Done initializing SmatP_direct, nElements = ",lsize
@@ -1511,6 +1517,7 @@ contains
     rtmCTL%dvolrdtlnd = spval
     rtmCTL%dvolrdtocn = spval
 
+    rtmCTL%directno3 = 0._r8
     rtmCTL%no3_Dis = 0._r8
     rtmCTL%no3_DisLand = spval
 	rtmCTL%no3_DisOcean = spval
@@ -1655,6 +1662,7 @@ contains
     !--- copy direct transfer fields to AV
     !--- convert kg/m2s to m3/s
     call mct_avect_zero(avsrc_direct)
+    call mct_avect_zero(avsrc_directno3)
 
     !-----------------------------------------------------
     !--- all frozen runoff passed direct to outlet
@@ -1769,7 +1777,7 @@ contains
                 rtmCTL%direct(nr,nt) = rtmCTL%direct(nr,nt) + TRunoff%qsur(nr,nt)
                 TRunoff%qsur(nr,nt) = 0._r8
              endif
-             
+
              if (TUnit%mask(nr) > 0) then
                 ! mosart euler
              else
@@ -1781,12 +1789,37 @@ contains
                 TRunoff%qsur(nr,nt) = 0._r8
                 TRunoff%qgwl(nr,nt) = 0._r8
              endif
+
+
+             if (nt==1) then
+                if (TRunoff%no3_leached(nr) < 0._r8) then
+                   rtmCTL%directno3(nr) = rtmCTL%directno3(nr) + TRunoff%no3_leached(nr)
+                   TRunoff%no3_leached(nr) = 0._r8
+                endif
+
+                if (TRunoff%no3_runoff(nr) < 0._r8) then
+                   rtmCTL%directno3(nr) = rtmCTL%directno3(nr) + TRunoff%no3_runoff(nr)
+                   TRunoff%no3_runoff(nr) = 0._r8
+                endif
+
+                if (TUnit%mask(nr) > 0) then
+                ! mosart euler
+                else
+                   rtmCTL%directno3(nr) = rtmCTL%directno3(nr) + &
+                        TRunoff%no3_leached(nr) + &
+                        TRunoff%no3_runoff(nr)
+                   TRunoff%no3_leached(nr) = 0._r8
+                   TRunoff%no3_runoff(nr) = 0._r8
+                endif
+             end if
+
           enddo
        enddo
     endif
 
     if (trim(bypass_routing_option) == 'direct_to_outlet') then
        call mct_avect_zero(avsrc_direct)
+       call mct_avect_zero(avsrc_directno3)
        cnt = 0
        do nr = rtmCTL%begr,rtmCTL%endr
           cnt = cnt + 1
@@ -1818,11 +1851,43 @@ contains
                 TRunoff%qsur(nr,nt) = 0._r8
                 TRunoff%qgwl(nr,nt) = 0._r8
              endif
+
+             if (nt==1) then
+
+                !---- negative no3_leached water, remove from TRunoff ---
+                if (TRunoff%no3_leached(nr) < 0._r8) then
+                   avsrc_directno3%rAttr(nt,cnt) = avsrc_directno3%rAttr(nt,cnt) &
+                        + TRunoff%no3_leached(nr)
+                   TRunoff%no3_leached(nr) = 0._r8
+                endif
+             
+                !---- negative no3_runoff water, remove from TRunoff ---
+                if (TRunoff%no3_runoff(nr) < 0._r8) then
+                   avsrc_directno3%rAttr(nt,cnt) = avsrc_directno3%rAttr(nt,cnt) &
+                        + TRunoff%no3_runoff(nr)
+                   TRunoff%no3_runoff(nr) = 0._r8
+                endif
+
+                !---- water outside the basin ---
+                !---- *** DO NOT TURN THIS ONE OFF, conservation will fail *** ---
+                if (TUnit%mask(nr) > 0) then
+                   ! mosart euler
+                else
+                   avsrc_directno3%rAttr(nt,cnt) = avsrc_directno3%rAttr(nt,cnt) + &
+                        TRunoff%no3_leached(nr) + &
+                        TRunoff%no3_runoff(nr)
+                   TRunoff%no3_leached(nr) = 0._r8
+                   TRunoff%no3_runoff(nr) = 0._r8
+                endif
+             endif
+
           enddo
        enddo
        call mct_avect_zero(avdst_direct)
+       call mct_avect_zero(avdst_directno3)
        
        call mct_sMat_avMult(avsrc_direct, sMatP_direct, avdst_direct)
+       call mct_sMat_avMult(avsrc_directno3, sMatP_directno3, avdst_directno3)
        
        !--- copy direct transfer water from AV to output field ---
        cnt = 0
@@ -1831,6 +1896,7 @@ contains
           do nt = 1,nt_rtm
              rtmCTL%direct(nr,nt) = avdst_direct%rAttr(nt,cnt)
           enddo
+          rtmCTL%directno3(nr) = avdst_directno3%rAttr(1,cnt)
        enddo
     endif
     call t_stopf('mosartr_SMdirect')
@@ -2051,17 +2117,17 @@ contains
           rtmCTL%dvolno3dt(nr) = (rtmCTL%volno3(nr) - volno3_init) / delt_coupling
           rtmCTL%no3_Dis(nr) = flowno3(nr)
 
-          !rtmCTL%runofftot(nr,nt) = rtmCTL%direct(nr,nt)
+          rtmCTL%no3_Distot(nr) = rtmCTL%directno3(nr)
           if (rtmCTL%mask(nr) == 1) then
              rtmCTL%no3_DisLand(nr) = rtmCTL%no3_Dis(nr)
              rtmCTL%dvolno3dtlnd(nr)= rtmCTL%dvolno3dt(nr)
           elseif (rtmCTL%mask(nr) >= 2) then
              rtmCTL%no3_DisOcean(nr) = rtmCTL%no3_Dis(nr)
-             !rtmCTL%runofftot(nr,nt) = rtmCTL%runofftot(nr,nt) + rtmCTL%runoff(nr,nt)
+             rtmCTL%no3_Distot(nr) = rtmCTL%no3_Distot(nr) + rtmCTL%no3_Dis(nr)
              rtmCTL%dvolno3dtocn(nr)= rtmCTL%dvolno3dt(nr)
           endif
        enddo
-	endif
+    endif
     enddo
 
     call t_stopf('mosartr_subcycling')
@@ -2100,7 +2166,7 @@ contains
              budgetno3_terms( 4) = budgetno3_terms( 4) + TRunoff%no3t(nr)
              budgetno3_terms( 6) = budgetno3_terms( 6) + TRunoff%no3r(nr)
              budgetno3_terms( 8) = budgetno3_terms( 8) + TRunoff%no3h(nr)*rtmCTL%area(nr)
-             ! budgetno3_terms(21) = budgetno3_terms(21) + rtmCTL%direct(nr)
+             budgetno3_terms(21) = budgetno3_terms(21) + rtmCTL%directno3(nr)
              if (rtmCTL%mask(nr) >= 2) then
                 budgetno3_terms(18) = budgetno3_terms(18) + rtmCTL%no3_Dis(nr)
                 budgetno3_terms(26) = budgetno3_terms(26) - eroutno3_prev(nr)
@@ -2111,8 +2177,8 @@ contains
              endif
              budgetno3_terms(25) = budgetno3_terms(25) - eroutno3up_avg(nr)
              budgetno3_terms(28) = budgetno3_terms(28) - erlatno3_avg(nr)
-             ! budgetno3_terms(22) = budgetno3_terms(22) + rtmCTL%no3_Dis(nr) + rtmCTL%direct(nr) + eroutno3up_avg(nr)
-             budgetno3_terms(22) = budgetno3_terms(22) + rtmCTL%no3_Dis(nr) + eroutno3up_avg(nr)
+             budgetno3_terms(22) = budgetno3_terms(22) + rtmCTL%no3_Dis(nr) + rtmCTL%directno3(nr) + eroutno3up_avg(nr)
+             ! budgetno3_terms(22) = budgetno3_terms(22) + rtmCTL%no3_Dis(nr) + eroutno3up_avg(nr)
           end if
 
        enddo
@@ -2240,22 +2306,22 @@ contains
           budgetno3_euler  = budgetno3_volume - budgetno3_global(20) + budgetno3_global(18)
           budgetno3_eroutlag = budgetno3_global(23) - budgetno3_global(24)
 
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   volume   init = ',nt,budgetno3_global(1)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   volume  final = ',nt,budgetno3_global(2)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input surface = ',nt,budgetno3_global(13)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input subsurf = ',nt,budgetno3_global(14)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input gwl     = ',nt,budgetno3_global(15)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input irrig   = ',nt,budgetno3_global(16)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   input total   = ',nt,budgetno3_global(17)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output flow   = ',nt,budgetno3_global(18)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output direct = ',nt,budgetno3_global(21)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output flood  = ',nt,budgetno3_global(19)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   output total  = ',nt,budgetno3_global(22)
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   sum input     = ',nt,budgetno3_input
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   sum dvolume   = ',nt,budgetno3_volume
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   sum output    = ',nt,budgetno3_output
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   net (dv-i+o)  = ',nt,budgetno3_total
-          write(iulog,'(2a,i4,f22.6)') trim(subname),'   eul erout lag = ',nt,budgetno3_eroutlag
+          write(iulog,'(2a,f22.6)') trim(subname),'   volume   init = ',budgetno3_global(1)
+          write(iulog,'(2a,f22.6)') trim(subname),'   volume  final = ',budgetno3_global(2)
+          write(iulog,'(2a,f22.6)') trim(subname),'   input surface = ',budgetno3_global(13)
+          write(iulog,'(2a,f22.6)') trim(subname),'   input subsurf = ',budgetno3_global(14)
+          write(iulog,'(2a,f22.6)') trim(subname),'   input gwl     = ',budgetno3_global(15)
+          ! write(iulog,'(2a,i4,f22.6)') trim(subname),'   input irrig   = ',budgetno3_global(16)
+          write(iulog,'(2a,f22.6)') trim(subname),'   input total   = ',budgetno3_global(17)
+          write(iulog,'(2a,f22.6)') trim(subname),'   output flow   = ',budgetno3_global(18)
+          write(iulog,'(2a,f22.6)') trim(subname),'   output direct = ',budgetno3_global(21)
+          write(iulog,'(2a,f22.6)') trim(subname),'   output flood  = ',budgetno3_global(19)
+          write(iulog,'(2a,f22.6)') trim(subname),'   output total  = ',budgetno3_global(22)
+          write(iulog,'(2a,f22.6)') trim(subname),'   sum input     = ',budgetno3_input
+          write(iulog,'(2a,f22.6)') trim(subname),'   sum dvolume   = ',budgetno3_volume
+          write(iulog,'(2a,f22.6)') trim(subname),'   sum output    = ',budgetno3_output
+          write(iulog,'(2a,f22.6)') trim(subname),'   net (dv-i+o)  = ',budgetno3_total
+          write(iulog,'(2a,f22.6)') trim(subname),'   eul erout lag = ',budgetno3_eroutlag
 
           write(iulog,'(a)') '----------------------------------- '
 
