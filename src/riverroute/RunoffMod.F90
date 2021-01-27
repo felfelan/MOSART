@@ -27,9 +27,12 @@ module RunoffMod
   type(mct_sMatP),public :: sMatP_direct  ! sparse matrix plus for direct to outlet flow
   type(mct_avect),public :: avsrc_direct  ! src avect for SM mult direct to outlet flow
                                           ! FFelfelani: source attribute vector for sparse
-										  ! matrix multiplication
-										 
+										  ! matrix multiplication										 
   type(mct_avect),public :: avdst_direct  ! dst avect for SM mult direct to outlet flow
+
+  type(mct_sMatP),public :: sMatP_directno3  ! sparse matrix plus for direct NO3 to outlet flow
+  type(mct_avect),public :: avsrc_directno3  ! src avect for SM mult direct NO3 to outlet flow
+  type(mct_avect),public :: avdst_directno3  ! dst avect for SM mult direct NO3 to outlet flow
 
   type(mct_sMatP),public :: sMatP_eroutUp ! sparse matrix plus for eroutUp calc
   type(mct_avect),public :: avsrc_eroutUp ! src avect for SM mult eroutUp calc
@@ -103,6 +106,8 @@ module RunoffMod
      real(r8), pointer :: no3_DisLand(:)    ! N Discharge Rate for land [gN/s]
      real(r8), pointer :: no3_DisOcean(:)   ! N Discharge Rate for ocean [gN/s]
      real(r8), pointer :: no3_Dis(:)        ! coupler return mosart basin derived NO3 flow [gN/s]
+     real(r8), pointer :: no3_Distot(:)     ! total NO3 dis masked for ocn  (gN/s)
+     real(r8), pointer :: directno3(:)      ! coupler return NO3 direct flow [gN/s]
 
      real(r8), pointer :: dvolno3dt(:)     ! RTM change in NO3 storage (gN/m2/s ??)
      real(r8), pointer :: dvolno3dtlnd(:)  ! dvolno3dt masked for land (gN/m2/s ??)
@@ -402,7 +407,9 @@ contains
              rtmCTL%no3_leached(begr:endr),     &
              rtmCTL%no3_DisLand(begr:endr),     &
              rtmCTL%no3_DisOcean(begr:endr),    &
+             rtmCTL%no3_Distot(begr:endr),      &
              rtmCTL%no3_Dis(begr:endr),         &
+             rtmCTL%directno3(begr:endr),       &			 
              rtmCTL%dvolno3dt(begr:endr),       &
              rtmCTL%dvolno3dtlnd(begr:endr),    &
              rtmCTL%dvolno3dtocn(begr:endr),    &
@@ -430,6 +437,8 @@ contains
     rtmCTL%qirrig_actual(:)= 0._r8
     rtmCTL%volr_mch(:)     = 0._r8
 
+    rtmCTL%directno3(:)    = 0._r8
+    rtmCTL%no3_Distot(:)   = spval
     rtmCTL%no3_Dis(:)      = 0._r8
     rtmCTL%no3_DisLand(:)  = spval
     rtmCTL%no3_DisOcean(:) = spval
