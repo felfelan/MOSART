@@ -35,6 +35,8 @@ module RtmVar
                                                                ! opt   = XandY in MCT
                                                                ! Xonly = Xonly in MCT, should be bfb on different pe counts
                                                                ! Yonly = Yonly in MCT
+  character(len=32) , public :: no3numeric_option              ! Numerical scheme for NO3 (explicit, implicit, sameasQ)
+
   character(len=CL), public :: hostname = ' '                  ! Hostname of machine running on
   character(len=CL), public :: username = ' '                  ! username of user running program
   character(len=CL), public :: version  = " "                  ! version of program
