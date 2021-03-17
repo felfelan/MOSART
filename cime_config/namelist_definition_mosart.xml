@@ -121,6 +121,19 @@
     </desc>
   </entry>
 
+  <entry id="no3numeric_option">
+    <type>char</type> 
+    <category>mosart</category>
+    <group>mosart_inparm</group> 
+    <valid_values>explicit,sameasQ,explicitBak,implicit</valid_values>
+    <values>
+      <value>sameasQ</value> 
+    </values>
+    <desc>
+      Numerical Method for NO3 routing model.
+    </desc>
+  </entry>
+
   <entry id="qgwl_runoff_option">
     <type>char</type> 
     <category>mosart</category>
