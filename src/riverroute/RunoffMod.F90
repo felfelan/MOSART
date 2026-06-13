@@ -24,6 +24,10 @@ module RunoffMod
   type(mct_avect),public :: avsrc_dnstrm  ! src avect for SM mult downstream advection
   type(mct_avect),public :: avdst_dnstrm  ! dst avect for SM mult downstream advection
 
+  type(mct_sMatP),public :: sMatP_dnstrmno3  ! sparse matrix plus for no3 downstream advection
+  type(mct_avect),public :: avsrc_dnstrmno3  ! src avect for SM mult no3 downstream advection
+  type(mct_avect),public :: avdst_dnstrmno3  ! dst avect for SM mult no3 downstream advection
+
   type(mct_sMatP),public :: sMatP_direct  ! sparse matrix plus for direct to outlet flow
   type(mct_avect),public :: avsrc_direct  ! src avect for SM mult direct to outlet flow
                                           ! FFelfelani: source attribute vector for sparse
@@ -42,6 +46,17 @@ module RunoffMod
   type(mct_avect),public :: avsrc_eroutno3Up ! src avect for SM mult eroutno3Up calc
   type(mct_avect),public :: avdst_eroutno3Up ! dst avect for SM mult eroutno3Up calc
 
+  type(mct_sMatP),public :: sMatP_no3rUp ! sparse matrix plus for no3rUp calc
+  type(mct_avect),public :: avsrc_no3rUp ! src avect for SM mult no3rUp calc
+  type(mct_avect),public :: avdst_no3rUp ! dst avect for SM mult no3rUp calc
+
+  type(mct_sMatP),public :: sMatP_eroutAreaUp ! sparse matrix plus for eroutAreaUp calc
+  type(mct_avect),public :: avsrc_eroutAreaUp ! src avect for SM mult eroutAreaUp calc
+  type(mct_avect),public :: avdst_eroutAreaUp ! dst avect for SM mult eroutAreaUp calc
+ 
+  type(mct_sMatP),public :: sMatP_ExUp ! sparse matrix plus for ExUp calc
+  type(mct_avect),public :: avsrc_ExUp ! src avect for SM mult ExUp calc
+  type(mct_avect),public :: avdst_ExUp ! dst avect for SM mult ExUp calc
 
   public :: runoff_flow
   type runoff_flow
@@ -52,6 +67,8 @@ module RunoffMod
      integer , pointer :: gindex(:)        ! global index consistent with map file
      integer , pointer :: dsig(:)          ! downstream index, global index
      integer , pointer :: outletg(:)       ! outlet index, global index
+
+     integer , pointer :: glo2gdcIDX(:)    ! Farshid: global to local (iunit) index
 
      !    - global 
      integer , pointer :: mask(:)          ! general mask of cell 1=land, 2=ocean, 3=outlet
@@ -136,6 +153,12 @@ module RunoffMod
      real(r8), pointer :: qsub_nt2(:)
      real(r8), pointer :: qgwl_nt1(:)
      real(r8), pointer :: qgwl_nt2(:)
+     real(r8), pointer :: no3_conc(:)
+     real(r8), pointer :: no3r_conc(:)
+
+     integer , pointer :: nInstable(:) ! number of instable time steps
+     integer , pointer :: nTstep(:)    ! number of total time steps
+     real(r8), pointer :: nInstableRatio(:)
 
   end type runoff_flow
 
@@ -215,7 +238,8 @@ module RunoffMod
      integer , pointer :: dnID(:)      ! IDs of the downstream units, corresponding to the subbasin ID in the input table
      integer , pointer :: nUp(:)       ! number of upstream units, maximum 8
      integer , pointer :: iUp(:,:)     ! IDs of upstream units, corresponding to the subbasin ID in the input table
-  
+     integer , pointer :: maxUp(:)     ! ID of single upstream unit, corresponding to max Q
+	 
      integer , pointer :: indexDown(:) ! indices of the downstream units in the ID array. sometimes subbasins IDs may not be continuous
   
      integer , pointer :: numDT_r(:)   ! for a main reach, the number of sub-time-steps needed for numerical stability
@@ -240,8 +264,8 @@ module RunoffMod
      real(r8), pointer :: qsub(:,:)    ! Subsurface runoff generated from hillslope, [m/s]
      real(r8), pointer :: qgwl(:,:)    ! gwl runoff term from glacier, wetlands and lakes, [m/s]
 
-     real(r8), pointer :: no3_runoff(:)    ! coupler N runoff [gN/m2/s: gN/s/m2 (area)]
-     real(r8), pointer :: no3_leached(:)   ! coupler N leached [gN/m2/s]
+     real(r8), pointer :: no3_runoff(:)    ! N runoff generated from hillslope, [gN/m2/s: gN/s/m2 (area)]
+     real(r8), pointer :: no3_leached(:)   ! N leached generated from hillslope, [gN/m2/s]
 
      real(r8), pointer :: no3h(:)      ! MOSART hillslope NO3 storage (gN/m2 ??)
      real(r8), pointer :: dno3h(:)     ! change of hillslope NO3 storage, [gN/m2/s]
@@ -278,7 +302,7 @@ module RunoffMod
 
      ! main channel
      !! states
-     real(r8), pointer :: rarea(:,:)   ! area of channel water surface, [m2] 
+     real(r8), pointer :: rarea(:,:)   ! area of channel water surface, [m2]
      real(r8), pointer :: wr(:,:)      ! storage of surface water, [m3]
      real(r8), pointer :: dwr(:,:)     ! change of water storage, [m3]
      real(r8), pointer :: yr(:,:)      ! water depth. [m]
@@ -289,7 +313,7 @@ module RunoffMod
      real(r8), pointer :: tr(:,:)      ! mean travel time of the water within the channel, [s]
 
      real(r8), pointer :: no3r(:)      ! MOSART main channel NO3 storage (gN ??)
-     real(r8), pointer :: dno3r(:)     ! change of NO3 storage, [gN ??]
+     real(r8), pointer :: dno3r(:)     ! change of NO3 storage, [gN/s ??]
 	 
      !! exchange fluxes
      real(r8), pointer :: erlg(:,:)      ! evaporation, [m/s]
@@ -311,7 +335,13 @@ module RunoffMod
      real(r8), pointer :: eroutno3_prev(:)  ! NO3 outflow into downstream links from previous timestep, [gN/s]
      real(r8), pointer :: eroutno3Up(:)     ! NO3 outflow sum of upstream gridcells, instantaneous (gN/s)
      real(r8), pointer :: eroutno3Up_avg(:) ! NO3 outflow sum of upstream gridcells, average [gN/s]
+     real(r8), pointer :: eroutno3Dn(:)     ! NO3 outflow sum of downstream gridcells, instantaneous (gN/s)
+
      real(r8), pointer :: erlatno3_avg(:)   ! NO3 erlateral average [gN/s]
+     real(r8), pointer :: no3rUp(:)         ! NO3 storage, sum of upstream gridcells, instantaneous (gN)
+     real(r8), pointer :: no3rUp_avg(:)     ! NO3 storage, sum of upstream gridcells, average [gN]
+     real(r8), pointer :: eroutAreaUp(:)
+     real(r8), pointer :: ExUp(:)
 
      real(r8), pointer :: flowno3(:)      ! NO3 streamflow from the outlet of the reach, [gN/s ???]
 
@@ -390,6 +420,7 @@ contains
              rtmCTL%mask(begr:endr),              &
              rtmCTL%globiam(begr:endr),           &
              rtmCTL%gindex(begr:endr),            &
+             rtmCTL%glo2gdcIDX(begr:endr),        &
              rtmCTL%fthresh(begr:endr),           &
              rtmCTL%flood(begr:endr),             &
              rtmCTL%direct(begr:endr,nt_rtm),     &
@@ -414,9 +445,11 @@ contains
              rtmCTL%dvolno3dtlnd(begr:endr),    &
              rtmCTL%dvolno3dtocn(begr:endr),    &
              rtmCTL%volno3(begr:endr),          &
-             rtmCTL%no3h(begr:endr),         &
-             rtmCTL%no3t(begr:endr),         &
-             rtmCTL%no3r(begr:endr),         &
+             rtmCTL%no3h(begr:endr),            &
+             rtmCTL%no3t(begr:endr),            &
+             rtmCTL%no3r(begr:endr),            &
+             rtmCTL%no3_conc(begr:endr),        &
+             rtmCTL%no3r_conc(begr:endr),       &
              stat=ier)
     if (ier /= 0) then
        write(iulog,*)'Rtmini ERROR allocation of runoff local arrays'
@@ -454,6 +487,19 @@ contains
     rtmCTL%no3_runoff(:)   = 0._r8
     rtmCTL%no3_leached(:)  = 0._r8
 
+    rtmCTL%no3_conc(:)     = 0._r8
+    rtmCTL%no3r_conc(:)    = 0._r8
+
+     allocate(TUnit%nUp(begr:endr),   &
+              rtmCTL%nInstable(begr:endr),   &
+              rtmCTL%nTstep(begr:endr),    &
+              rtmCTL%nInstableRatio(begr:endr))
+     TUnit%nUp = 0
+     rtmCTL%nInstable = 0
+     rtmCTL%nTstep = 0
+     rtmCTL%nInstableRatio = 0._r8
+     allocate(TUnit%iUp(begr:endr,8))
+     TUnit%iUp(:,:) = 0
   end subroutine RunoffInit
 
 end module RunoffMod

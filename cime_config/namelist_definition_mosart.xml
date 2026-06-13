@@ -125,7 +125,7 @@
     <type>char</type> 
     <category>mosart</category>
     <group>mosart_inparm</group> 
-    <valid_values>explicit,sameasQ,explicitBak,implicit</valid_values>
+    <valid_values>explicit,sameasQ,explicitBak,explicitBakward,implicit,explicitFTCS</valid_values>
     <values>
       <value>sameasQ</value> 
     </values>

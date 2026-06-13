@@ -19,7 +19,7 @@ module RtmMod
                                frivinp_rtm, finidat_rtm, nrevsn_rtm, &
                                nsrContinue, nsrBranch, nsrStartup, nsrest, &
                                inst_index, inst_suffix, inst_name, &
-                               smat_option, decomp_option, &
+                               smat_option, decomp_option, no3numeric_option, &
                                bypass_routing_option, qgwl_runoff_option, &
                                barrier_timers
   use RtmFileUtils    , only : getfil, getavu, relavu
@@ -36,10 +36,14 @@ module RtmMod
   use RunoffMod       , only : RunoffInit, rtmCTL, Tctl, Tunit, TRunoff, Tpara, &
                                gsmap_r, &
                                SMatP_dnstrm, avsrc_dnstrm, avdst_dnstrm, &
+                               SMatP_dnstrmno3, avsrc_dnstrmno3, avdst_dnstrmno3, &
                                SMatP_direct, avsrc_direct, avdst_direct, &
                                SMatP_eroutUp, avsrc_eroutUp, avdst_eroutUp, &
                                SMatP_directno3, avsrc_directno3, avdst_directno3, &
-                               sMatP_eroutno3Up, avsrc_eroutno3Up, avdst_eroutno3Up
+                               sMatP_eroutno3Up, avsrc_eroutno3Up, avdst_eroutno3Up, &
+                               sMatP_no3rUp, avsrc_no3rUp, avdst_no3rUp, &
+                               sMatP_eroutAreaUp, avsrc_eroutAreaUp, avdst_eroutAreaUp, &
+                               sMatP_ExUp, avsrc_ExUp, avdst_ExUp
   use MOSART_physics_mod, only : Euler
   use MOSART_physics_mod, only : updatestate_hillslope, updatestate_subnetwork, &
                                  updatestate_mainchannel
@@ -91,6 +95,7 @@ module RtmMod
   real(r8), save, pointer :: flowno3(:)       ! mosart NO3 flow (gN/s)
   real(r8), save, pointer :: eroutno3_prev(:) ! eroutno3 previous timestep (gN/s)
   real(r8), save, pointer :: eroutno3up_avg(:)! eroutno3up average over coupling period (gN/s)
+  real(r8), save, pointer :: no3rup_avg(:)    ! no3rup average over coupling period (gN)
   real(r8), save, pointer :: erlatno3_avg(:)  ! NO3 erlateral average over coupling period (gN/s)
 
 
@@ -157,6 +162,8 @@ contains
     integer ,allocatable :: itempr(:,:)       ! temporary buffer
     integer ,allocatable :: idxocn(:)         ! downstream ocean outlet cell
     integer ,allocatable :: nupstrm(:)        ! number of upstream cells including own cell
+    integer ,allocatable :: nupunit(:)        ! number of upstream cells min = 1 max = 8
+    integer ,allocatable :: iupglo(:,:)        ! IDs of upstream cells
     integer ,allocatable :: pocn(:)           ! pe number assigned to basin
     integer ,allocatable :: nop(:)            ! number of gridcells on a pe
     integer ,allocatable :: nba(:)            ! number of basins on each pe
@@ -213,7 +220,7 @@ contains
          rtmhist_fexcl1,  rtmhist_fexcl2, rtmhist_fexcl3, &
          rtmhist_avgflag_pertape, decomp_option, &
          bypass_routing_option, qgwl_runoff_option, &
-         smat_option, delt_mosart
+         smat_option, delt_mosart, no3numeric_option
 
     ! Preset values
     do_rtm      = .true.
@@ -227,6 +234,7 @@ contains
     bypass_routing_option = 'direct_in_place'
     qgwl_runoff_option = 'threshold'
     smat_option = 'opt'
+    no3numeric_option = 'sameasQ' !'explicit', 'sameasQ', 'explicitBak', 'implicit', 'explicitBakward'
 
     nlfilename_rof = "mosart_in" // trim(inst_suffix)
     inquire (file = trim(nlfilename_rof), exist = lexist)
@@ -257,6 +265,7 @@ contains
     call mpi_bcast (nrevsn_rtm   , len(nrevsn_rtm)   , MPI_CHARACTER, 0, mpicom_rof, ier)
     call mpi_bcast (decomp_option, len(decomp_option), MPI_CHARACTER, 0, mpicom_rof, ier)
     call mpi_bcast (smat_option  , len(smat_option)  , MPI_CHARACTER, 0, mpicom_rof, ier)
+    call mpi_bcast (no3numeric_option  , len(no3numeric_option)  , MPI_CHARACTER, 0, mpicom_rof, ier)
     call mpi_bcast (bypass_routing_option, len(bypass_routing_option), MPI_CHARACTER, 0, mpicom_rof, ier)
     call mpi_bcast (qgwl_runoff_option, len(qgwl_runoff_option), MPI_CHARACTER, 0, mpicom_rof, ier)
     call mpi_bcast (do_rtm,      1, MPI_LOGICAL, 0, mpicom_rof, ier)
@@ -293,6 +302,7 @@ contains
        write(iulog,*) '   bypass_routing option = ',trim(bypass_routing_option)
        write(iulog,*) '   qgwl runoff option    = ',trim(qgwl_runoff_option)
        write(iulog,*) '   smat option           = ',trim(smat_option)
+       write(iulog,*) '   no3numeric option     = ',trim(no3numeric_option)
        if (nsrest == nsrStartup .and. finidat_rtm /= ' ') then
           write(iulog,*) '   MOSART initial data   = ',trim(finidat_rtm)
        end if
@@ -628,7 +638,7 @@ contains
     ! idxocn = final downstream cell, index is global 1d ocean gridcell
     ! nupstrm = number of source gridcells upstream including self
 
-    allocate(idxocn(rtmlon*rtmlat),nupstrm(rtmlon*rtmlat),stat=ier)
+    allocate(idxocn(rtmlon*rtmlat),nupstrm(rtmlon*rtmlat),nupunit(rtmlon*rtmlat),iupglo(rtmlon*rtmlat,8),stat=ier)
     if (ier /= 0) then
        write(iulog,*) subname,' : Allocation ERROR for ',&
             'idxocn,nupstrm'
@@ -638,6 +648,7 @@ contains
     call t_startf('mosarti_dec_basins')
     idxocn  = 0
     nupstrm = 0
+
     do nr=1,rtmlon*rtmlat
        n = nr
        if (abs(gmask(n)) == 1) then    ! land
@@ -669,6 +680,21 @@ contains
           idxocn(nr) = n
        endif
     enddo
+    ! Felfelani: counting the upstream cells for each cell: min = 0, max = 8
+    nupunit = 0
+    iupglo = 0
+    do nr=1,rtmlon*rtmlat
+       n = nr
+       if (abs(gmask(n)) == 1) then    ! land
+          g = 1
+          do while (abs(gmask(n)) == 1 .and. g <= rtmlon*rtmlat)  ! follow downstream
+             if (dnID_global(g) == n) nupunit(n) = nupunit(n) + 1
+             if (dnID_global(g) == n) iupglo(n, nupunit(n)) = g
+             g = g + 1
+          end do
+       endif
+    enddo
+
     call t_stopf('mosarti_dec_basins')
 
     ! check
@@ -942,6 +968,7 @@ contains
               flowno3    (rtmCTL%begr:rtmCTL%endr), &
               eroutno3_prev(rtmCTL%begr:rtmCTL%endr), &
               eroutno3up_avg(rtmCTL%begr:rtmCTL%endr), &
+              no3rup_avg(rtmCTL%begr:rtmCTL%endr), &
               erlatno3_avg(rtmCTL%begr:rtmCTL%endr), &
               stat=ier)
     if (ier /= 0) then
@@ -956,6 +983,7 @@ contains
     flowno3(:)       = 0._r8
     eroutno3_prev(:) = 0._r8
     eroutno3up_avg(:)= 0._r8
+    no3rup_avg(:)= 0._r8
     erlatno3_avg(:)  = 0._r8
 
     !-------------------------------------------------------
@@ -998,6 +1026,7 @@ contains
     do i = 1,rtmlon
        n = (j-1)*rtmlon + i
        nr = rglo2gdc(n)
+       ! rtmCTL%glo2gdcIDX(nr) = nr
        if (nr > 0) then
           numr = numr + 1
           rgdc2glo(nr) = n
@@ -1015,8 +1044,14 @@ contains
     do nr = rtmCTL%begr,rtmCTL%endr
        rtmCTL%gindex(nr) = rgdc2glo(nr)
        rtmCTL%mask(nr) = gmask(rgdc2glo(nr))
+       TUnit%nUp(nr) = nupunit(rgdc2glo(nr))
 	   rtmCTL%globiam(nr) = iam
        n = rgdc2glo(nr)
+	   if (TUnit%nUp(nr)>0) then
+          do k=1,TUnit%nUp(nr)
+             TUnit%iUp(nr,k) = rglo2gdc(iupglo(n, k))
+          enddo
+       endif
        i = mod(n-1,rtmlon) + 1
        j = (n-1)/rtmlon + 1
        if (n <= 0 .or. n > rtmlon*rtmlat) then
@@ -1046,6 +1081,8 @@ contains
     deallocate(rgdc2glo)
     deallocate (dnID_global,area_global)
     deallocate(idxocn)
+    deallocate(nupunit)
+    deallocate(iupglo)
     call shr_mpi_sum(lrtmarea,rtmCTL%totarea,mpicom_rof,'mosart totarea',all=.true.)
     if (masterproc) write(iulog,*) subname,'  earth area ',4.0_r8*shr_const_pi*1.0e6_r8*re*re
     if (masterproc) write(iulog,*) subname,' MOSART area ',rtmCTL%totarea
@@ -1094,6 +1131,7 @@ contains
        enddo
 
        call mct_sMatP_Init(sMatP_dnstrm, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
+       call mct_sMatP_Init(sMatP_dnstrmno3, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
 
     elseif (smat_option == 'Xonly' .or. smat_option == 'Yonly') then
 
@@ -1137,6 +1175,7 @@ contains
        call mct_avect_clean(avtmp)
 
        call mct_sMatP_Init(sMatP_dnstrm, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
+       call mct_sMatP_Init(sMatP_dnstrmno3, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
 
     else
 
@@ -1153,6 +1192,9 @@ contains
     if (masterproc) write(iulog,*) trim(subname),' MOSART initialize avect ',trim(rList)
     call mct_aVect_init(avsrc_dnstrm,rList=rList,lsize=rtmCTL%lnumr)
     call mct_aVect_init(avdst_dnstrm,rList=rList,lsize=rtmCTL%lnumr)
+
+    call mct_aVect_init(avsrc_dnstrmno3,rList=rList,lsize=rtmCTL%lnumr)
+    call mct_aVect_init(avdst_dnstrmno3,rList=rList,lsize=rtmCTL%lnumr)
 
     lsize = mct_smat_gNumEl(sMatP_dnstrm%Matrix,mpicom_rof)
     if (masterproc) write(iulog,*) subname," Done initializing SmatP_dnstrm, nElements = ",lsize
@@ -1505,6 +1547,7 @@ contains
     flowno3 = 0._r8
     eroutno3_prev = 0._r8
     eroutno3up_avg = 0._r8
+    no3rup_avg = 0._r8
     erlatno3_avg = 0._r8
 
     rtmCTL%runoff = 0._r8
@@ -1988,7 +2031,7 @@ contains
     do ns = 1,nsub
 
        call t_startf('mosartr_euler')
-       call Euler()
+       call Euler(ns)
        call t_stopf('mosartr_euler')
 
 ! tcraig - NOT using this now, but leave it here in case it's useful in the future
@@ -2044,6 +2087,7 @@ contains
              flowno3(nr) = flowno3(nr) + TRunoff%flowno3(nr)
              eroutno3_prev(nr) = eroutno3_prev(nr) + TRunoff%eroutno3_prev(nr)
              eroutno3up_avg(nr) = eroutno3up_avg(nr) + TRunoff%eroutno3up_avg(nr)
+             no3rup_avg(nr) = no3rup_avg(nr) + TRunoff%no3rup_avg(nr)
              erlatno3_avg(nr) = erlatno3_avg(nr) + TRunoff%erlatno3_avg(nr)
           enddo
        end if
@@ -2075,6 +2119,7 @@ contains
     flowno3        = flowno3        / float(nsub)
     eroutno3_prev  = eroutno3_prev  / float(nsub)
     eroutno3up_avg = eroutno3up_avg / float(nsub)
+    no3rup_avg = no3rup_avg / float(nsub)
     erlatno3_avg   = erlatno3_avg   / float(nsub)
 
     !-----------------------------------
@@ -2703,11 +2748,14 @@ contains
      if (masterproc) write(iulog,FORMR) trim(subname),' read nr ',minval(Tunit%nr),maxval(Tunit%nr)
      call shr_sys_flush(iulog)
 
-     allocate(TUnit%nUp(begr:endr))
-     TUnit%nUp = 0
+     ! allocate(TUnit%nUp(begr:endr))
+     ! TUnit%nUp = 0
 
-     allocate(TUnit%iUp(begr:endr,8))
-     TUnit%iUp = 0
+     allocate(TUnit%maxUp(begr:endr))
+     TUnit%maxUp = 0
+
+     ! allocate(TUnit%iUp(begr:endr,8))
+     ! TUnit%iUp(:,:) = 0
 
      allocate(TUnit%indexDown(begr:endr))
      TUnit%indexDown = 0
@@ -2875,8 +2923,23 @@ contains
      allocate (TRunoff%eroutno3Up(begr:endr))
      TRunoff%eroutno3Up = 0._r8
 
+     allocate (TRunoff%no3rUp(begr:endr))
+     TRunoff%no3rUp = 0._r8
+
+     allocate (TRunoff%eroutno3Dn(begr:endr))
+     TRunoff%eroutno3Dn = 0._r8
+
      allocate (TRunoff%eroutno3Up_avg(begr:endr))
      TRunoff%eroutno3Up_avg = 0._r8
+
+     allocate (TRunoff%no3rUp_avg(begr:endr))
+     TRunoff%no3rUp_avg = 0._r8
+
+     allocate (TRunoff%eroutAreaUp(begr:endr))
+     TRunoff%eroutAreaUp = 0._r8
+
+     allocate (TRunoff%ExUp(begr:endr))
+     TRunoff%ExUp = 0._r8
 
      allocate (TRunoff%erlatno3_avg(begr:endr))
      TRunoff%erlatno3_avg = 0._r8
@@ -2987,6 +3050,9 @@ contains
 
         call mct_sMatP_Init(sMatP_eroutUp, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
         call mct_sMatP_Init(sMatP_eroutno3Up, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_no3rUp, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_eroutAreaUp, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_ExUp, sMat, gsMap_r, gsMap_r, 0, mpicom_rof, ROFID)
 
      elseif (smat_option == 'Xonly' .or. smat_option == 'Yonly') then
         ! root initialization
@@ -3029,6 +3095,9 @@ contains
 
         call mct_sMatP_Init(sMatP_eroutUp, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
         call mct_sMatP_Init(sMatP_eroutno3Up, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_no3rUp, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_eroutAreaUp, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
+        call mct_sMatP_Init(sMatP_ExUp, sMat, gsMap_r, gsMap_r, smat_option, 0, mpicom_rof, ROFID)
 
      else
 
@@ -3049,6 +3118,15 @@ contains
      call mct_aVect_init(avsrc_eroutno3Up,rList=rList,lsize=rtmCTL%lnumr)
      call mct_aVect_init(avdst_eroutno3Up,rList=rList,lsize=rtmCTL%lnumr)
 
+     call mct_aVect_init(avsrc_no3rUp,rList=rList,lsize=rtmCTL%lnumr)
+     call mct_aVect_init(avdst_no3rUp,rList=rList,lsize=rtmCTL%lnumr)
+
+     call mct_aVect_init(avsrc_eroutAreaUp,rList=rList,lsize=rtmCTL%lnumr)
+     call mct_aVect_init(avdst_eroutAreaUp,rList=rList,lsize=rtmCTL%lnumr)
+
+     call mct_aVect_init(avsrc_ExUp,rList=rList,lsize=rtmCTL%lnumr)
+     call mct_aVect_init(avdst_ExUp,rList=rList,lsize=rtmCTL%lnumr)
+
      lsize = mct_smat_gNumEl(sMatP_eroutUp%Matrix,mpicom_rof)
      if (masterproc) write(iulog,*) subname," Done initializing SmatP_eroutUp, nElements = ",lsize
 
@@ -3068,11 +3146,17 @@ contains
   cnt = 0
   call mct_avect_zero(avdst_eroutUp)
   call mct_avect_zero(avdst_eroutno3Up)
-
+  call mct_avect_zero(avdst_no3rUp)
+  call mct_avect_zero(avdst_eroutAreaUp)
+  call mct_avect_zero(avdst_ExUp)
+   
   do nr = rtmCTL%begr,rtmCTL%endr
      cnt = cnt + 1
      avdst_eroutUp%rAttr(1,cnt) = rtmCTL%area(nr)
      avdst_eroutno3Up%rAttr(1,cnt) = rtmCTL%area(nr)
+     avdst_no3rUp%rAttr(1,cnt) = rtmCTL%area(nr)
+     avdst_eroutAreaUp%rAttr(1,cnt) = rtmCTL%area(nr)
+     avdst_ExUp%rAttr(1,cnt) = rtmCTL%area(nr)
      Tunit%areatotal2(nr) = avdst_eroutUp%rAttr(1,cnt)
   enddo
 
@@ -3087,18 +3171,30 @@ contains
      cnt = 0
      call mct_avect_zero(avsrc_eroutUp)
      call mct_avect_zero(avsrc_eroutno3Up)
+     call mct_avect_zero(avsrc_no3rUp)
+     call mct_avect_zero(avsrc_eroutAreaUp)
+     call mct_avect_zero(avsrc_ExUp)
+
      do nr = rtmCTL%begr,rtmCTL%endr
         cnt = cnt + 1
         avsrc_eroutUp%rAttr(1,cnt) = avdst_eroutUp%rAttr(1,cnt)
         avsrc_eroutno3Up%rAttr(1,cnt) = avdst_eroutno3Up%rAttr(1,cnt) ! seems avdst_eroutUp is just the cell area so far!
+        avsrc_no3rUp%rAttr(1,cnt) = avdst_no3rUp%rAttr(1,cnt)
+        avsrc_eroutAreaUp%rAttr(1,cnt) = avdst_eroutAreaUp%rAttr(1,cnt)
+        avsrc_ExUp%rAttr(1,cnt) = avdst_ExUp%rAttr(1,cnt)
      enddo
 
      call mct_avect_zero(avdst_eroutUp)
      call mct_avect_zero(avdst_eroutno3Up)
-
+     call mct_avect_zero(avdst_no3rUp)
+     call mct_avect_zero(avdst_eroutAreaUp)
+     call mct_avect_zero(avdst_ExUp)
 
      call mct_sMat_avMult(avsrc_eroutUp, sMatP_eroutUp, avdst_eroutUp)
      call mct_sMat_avMult(avsrc_eroutno3Up, sMatP_eroutno3Up, avdst_eroutno3Up)
+     call mct_sMat_avMult(avsrc_no3rUp, sMatP_no3rUp, avdst_no3rUp)
+     call mct_sMat_avMult(avsrc_eroutAreaUp, sMatP_eroutAreaUp, avdst_eroutAreaUp)
+     call mct_sMat_avMult(avsrc_ExUp, sMatP_ExUp, avdst_ExUp)
 
      ! add avdst to areatot and compute new global sum
      cnt = 0

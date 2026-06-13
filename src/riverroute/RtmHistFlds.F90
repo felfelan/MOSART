@@ -46,7 +46,11 @@ contains
          avgflag='A', long_name='MOSART river basin flow: '//trim(rtm_tracers(2)), &
          ptr_rof=rtmCTL%runofflnd_nt2, default='active')
 
-    call RtmHistAddfld (fname='NO3_Discharge_Rate', units='gN/s',  &
+    call RtmHistAddfld (fname='NO3_Instability_Ratio', units='-',  &
+         avgflag='A', long_name='NO3 Instability Ratio', &
+         ptr_rof=rtmCTL%nInstableRatio, default='active')
+
+    call RtmHistAddfld (fname='NO3_Concentration_Rate', units='gN/s',  &
          avgflag='A', long_name='NO3 Discharge Rate', &
          ptr_rof=rtmCTL%no3_DisLand, default='active')
 
@@ -189,6 +193,8 @@ contains
     ! Set mosart history fields as 1d poitner arrays
     !
     implicit none
+	
+    integer  :: iunit
     !-----------------------------------------------------------------------
 
     ! Currently only have two tracers
@@ -223,6 +229,14 @@ contains
 
     rtmCTL%qgwl_nt1(:)       = rtmCTL%qgwl(:,1)
     rtmCTL%qgwl_nt2(:)       = rtmCTL%qgwl(:,2)
+
+    do iunit=rtmCTL%begr,rtmCTL%endr
+      if (rtmCTL%nTstep(iunit) /= 0._r8) rtmCTL%nInstableRatio(iunit) = dble(rtmCTL%nInstable(iunit)/rtmCTL%nTstep(iunit))
+      if (rtmCTL%volr_mch(iunit) /= 0._r8 .and. rtmCTL%mask(iunit)==1) then 
+          rtmCTL%no3_conc(iunit)  = rtmCTL%no3_DisLand(iunit)/rtmCTL%volr_mch(iunit)
+          rtmCTL%no3r_conc(iunit) = rtmCTL%no3r(iunit)/rtmCTL%volr_mch(iunit)
+      endif
+    end do
 
   end subroutine RtmHistFldsSet
 
