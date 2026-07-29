@@ -33,3 +33,6 @@ scripts/testreporter.pl
 
 
 
+
+# Local development backup files
+*.FFbak.*
