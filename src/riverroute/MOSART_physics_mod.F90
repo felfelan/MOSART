@@ -7,6 +7,19 @@ MODULE MOSART_physics_mod
 ! REVISION HISTORY:
 ! Jan 2012, only consider land surface water routing, no parallel computation
 ! May 2012, modified to be coupled with CLM
+
+! July 2024
+! Nitrogen routing capability added by Farshid Felfelani (felfelan@ucar.edu).
+! This implementation solves the one-dimensional
+! advection-dispersion-reaction equation to simulate riverine
+! nitrate-nitrogen transport and transformation in MOSART.
+!
+! Reference:
+! Felfelani, F., Pokhrel, Y., Phanikumar, M. S., and Lawrence, D. M.
+! (2026). Riverine Nitrate Fate and Transport in the Great Lakes Basin
+! using the Community Land Model. Journal of Advances in Modeling Earth
+! Systems (JAMES).
+
 !-----------------------------------------------------------------------
 
 ! !USES:
@@ -96,19 +109,6 @@ MODULE MOSART_physics_mod
     end do
     call t_stopf('mosartr_hillslope')
 
-    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'TRunoff%yh: ', & 
-                                     ! minval(TRunoff%yh(rtmCTL%begr:rtmCTL%endr, 1)), &
-                                     ! maxval(TRunoff%yh(rtmCTL%begr:rtmCTL%endr, 1))
-    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'no3_runoff: ', & 
-                                     ! minval(TRunoff%no3_runoff(rtmCTL%begr:rtmCTL%endr)), &
-                                     ! maxval(TRunoff%no3_runoff(rtmCTL%begr:rtmCTL%endr))
-    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'ehoutno3: ', & 
-                                     ! minval(TRunoff%ehoutno3(rtmCTL%begr:rtmCTL%endr)), &
-                                     ! maxval(TRunoff%ehoutno3(rtmCTL%begr:rtmCTL%endr))
-    ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'no3h: ', & 
-                                     ! minval(TRunoff%no3h(rtmCTL%begr:rtmCTL%endr)), &
-                                     ! maxval(TRunoff%no3h(rtmCTL%begr:rtmCTL%endr))
-
     TRunoff%flow        = 0._r8
     TRunoff%erout_prev  = 0._r8
     TRunoff%eroutup_avg = 0._r8
@@ -153,7 +153,7 @@ MODULE MOSART_physics_mod
        end do
        end if
        end do
-       ! write(*,*) 'I am here I'
+
        !------------------
        ! subnetwork
        !------------------
@@ -186,14 +186,6 @@ MODULE MOSART_physics_mod
        end do ! nt
        call t_stopf('mosartr_subnetwork')    
 
-
-       ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'etoutno3: ', & 
-                                     ! minval(TRunoff%etoutno3(rtmCTL%begr:rtmCTL%endr)), &
-                                     ! maxval(TRunoff%etoutno3(rtmCTL%begr:rtmCTL%endr))
-       ! if (masterproc) write(iulog,'(a25,f20.2, f20.2)'), 'etinno3: ', & 
-                                     ! minval(TRunoff%etinno3(rtmCTL%begr:rtmCTL%endr)), &
-                                     ! maxval(TRunoff%etinno3(rtmCTL%begr:rtmCTL%endr))
-       ! write(*,*) 'I am here II'
        !------------------
        ! upstream interactions
        !------------------
@@ -291,197 +283,8 @@ MODULE MOSART_physics_mod
        ! downstream interactions (this didn't work!)
        !------------------
 
-       ! if (barrier_timers) then
-          ! call t_startf('mosartr_SMdnstrm_barrier')
-          ! call mpi_barrier(mpicom_rof,ier)
-          ! call t_stopf ('mosartr_SMdnstrm_barrier')
-       ! endif
-
-       ! call t_startf('mosartr_SMdnstrm')
-       ! TRunoff%eroutno3Dn(:) = 0._r8
-       !!--- copy fluxout into avsrc_dnstrm ---
-       ! call mct_avect_zero(avsrc_dnstrmno3)
-       ! cnt = 0
-       ! do iunit = rtmCTL%begr,rtmCTL%endr
-          ! cnt = cnt + 1
-          ! nt = 1
-          ! avsrc_dnstrmno3%rAttr(nt,cnt) = TRunoff%eroutno3(iunit)
-
-       ! enddo
-       ! call mct_avect_zero(avdst_dnstrmno3)
-
-       ! call mct_sMat_avMult(avsrc_dnstrmno3, sMatP_dnstrmno3, avdst_dnstrmno3)
-
-       !!--- add mapped fluxout to sfluxin ---
-       ! cnt = 0
-
-       ! do iunit = rtmCTL%begr,rtmCTL%endr
-          ! cnt = cnt + 1
-          ! nt = 1
-          ! TRunoff%eroutno3Dn(iunit) = avdst_dnstrmno3%rAttr(nt,cnt)
-       ! enddo
-       ! call t_stopf('mosartr_SMdnstrm')
-
-
-       ! no3r_global(:)     = 0._r8
-       ! 
-       ! wr_global(:)       = 0._r8
-
-       ! no3r_task(:)     = 0._r8
-       ! 
-       ! wr_task(:)       = 0._r8
-
-       ! do iunit = rtmCTL%begr,rtmCTL%endr
-          ! no3r_task(rtmCTL%gindex(iunit)) = TRunoff%no3r(iunit)
-          ! eroutno3_task(rtmCTL%gindex(iunit)) = TRunoff%eroutno3(iunit)
-          ! wr_task(rtmCTL%gindex(iunit)) = TRunoff%wr(iunit,1)
-
-
-       ! enddo
-
-       ! call mpi_allreduce(no3r_task, no3r_global, rtmlon*rtmlat, &
-                          ! MPI_REAL8, MPI_SUM, mpicom_rof, ier) 
-       ! call mpi_allreduce(eroutno3_task, eroutno3_global, rtmlon*rtmlat, &
-                          ! MPI_REAL8, MPI_SUM, mpicom_rof, ier) 
-       ! call mpi_allreduce(wr_task, wr_global, rtmlon*rtmlat, &
-                          ! MPI_REAL8, MPI_SUM, mpicom_rof, ier) 
-
-       ! numbers = (/7022, 7023, 7024, 7025, 7026, 7027, 7028, 7183, 7189/)
-       ! numbers = (/2117, 2118, 6322, 6162/)
-       ! numbers = (/12933,12934,12935,12936/)
        numbers = (/12933,12934,12935,13093/)
 	   theDeltaT = Tctl%DeltaT/Tctl%DLevelH2R
-       ! if (ymd>20000127) then
-          ! do iunit = rtmCTL%begr,rtmCTL%endr
-          ! if (ANY(numbers==TUnit%ID0(iunit)) .or. ANY(numbers==TUnit%dnID(iunit))) then
-             !! Test for no3
-             ! write(iulog,'(a47,i8,i8,i8,i8,i10, i10, i10, i6)') 'iam, iunit, gindex, ID, dnID, ymd, tod+Dt, nUp:', &
-                   ! iam,iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), ymd, &
-                   ! tod+int(theDeltaT*(Tctl%DLevelH2R*(ns-1)+m)), TUnit%nUp(iunit)
-
-             ! write(iulog,'(a47,i8,i8,ES15.5,ES15.5,ES15.5,ES15.5)')    'iam, iunit, outItslf, outUp, no3rItsld, no3rUp:', &
-                   ! iam,iunit, TRunoff%eroutno3(iunit), TRunoff%eroutno3Up(iunit), TRunoff%no3r(iunit), TRunoff%no3rUp(iunit)!, TRunoff%eroutno3Dn(iunit)
-
-             ! write(iulog,'(a47,i8,i8,ES15.5,ES15.5)')    'iam, iunit, globalout(iunit), globalout(Dn):   ', &
-                   ! iam,iunit, eroutno3_global(rtmCTL%gindex(iunit)), eroutno3_global(rtmCTL%dsig(iunit))
-
-             ! write(iulog,'(a47,i8,i8,ES15.5,ES15.5)')    'iam, iunit, globalno3r(iunit), globalno3r(Dn): ', &
-                   ! iam,iunit, no3r_global(rtmCTL%gindex(iunit)), no3r_global(rtmCTL%dsig(iunit))
-
-             !! Test for Q
-             ! write(iulog,'(a40,i8,i8,i8,i8,i10, i10, i10)') 'iam, iunit, gindex, ID, dnID,ymd,tod+Dt:', &
-             ! iam,iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), ymd, tod+int(theDeltaT*(Tctl%DLevelH2R*(ns-1)+m))
-             ! write(iulog,'(a40,i8,i8,ES15.5,ES15.5)')    'iam, iunit, Itself, Up,   :           ', &
-             ! iam,iunit, TRunoff%erout(iunit,1), TRunoff%eroutUp(iunit,1)
-             ! write(iulog,'(a40,i8,i8,ES15.5,ES15.5)')    'iam, iunit, global(iunit), global(Dn):', &
-             ! iam,iunit, erout_global(rtmCTL%gindex(iunit)), erout_global(rtmCTL%dsig(iunit))
-
-             ! write(iulog,*) ' '
-             ! call shr_sys_flush(iulog)
-          ! endif
-          ! enddo
-       ! end if
-       ! write(*,*) 'I am here III'
-
-       !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-       ! erout_global(:)  = 0._r8
-       ! no3r_global(:)   = 0._r8
-       ! Ex_global(:)     = 0._r8
-       ! mr_global(:)     = 0._r8
-       ! wr_global(:)     = 0._r8
-       ! eroutno3_global(:) = 0._r8
-       ! gindex_global(:) = 0
-
-       ! erout_task(:)   = 0._r8
-       ! no3r_task(:)    = 0._r8
-       ! Ex_task(:)     = 0._r8
-       ! mr_task(:)     = 0._r8
-       ! wr_task(:)       = 0._r8
-       ! eroutno3_task(:) = 0._r8
-       ! gindex_task(:) = 0
-	   
-       !!! if ((no3numeric_option .ne. 'sameasQ') .and. (nt==1)) then
-       ! if (no3numeric_option .ne. 'sameasQ') then
-           ! do iunit = rtmCTL%begr,rtmCTL%endr
-              !!! gindex_task(rtmCTL%gindex(iunit)) = rtmCTL%gindex(iunit)
-              ! gindex_task(iunit) = rtmCTL%gindex(iunit)
-              ! no3r_task(rtmCTL%gindex(iunit)) = TRunoff%no3r(iunit)
-              ! erout_task(rtmCTL%gindex(iunit)) = TRunoff%erout(iunit,1)
-              ! eroutno3_task(rtmCTL%gindex(iunit)) = TRunoff%eroutno3(iunit)
-              ! mr_task(rtmCTL%gindex(iunit)) = TRunoff%mr(iunit,1)
-              ! wr_task(rtmCTL%gindex(iunit)) = TRunoff%wr(iunit,1)
-              ! Ex_task(rtmCTL%gindex(iunit)) = LongiDisper(TRunoff%vr(iunit,1), &
-                                            ! TUnit%nr(iunit), TUnit%rwidth(iunit), &
-                                            ! TRunoff%yr(iunit,1),TRunoff%rr(iunit,1))
-           ! enddo
-
-           ! call mpi_barrier(mpicom_rof,ier)
-           ! call mpi_allreduce(gindex_task, gindex_global, rtmlon*rtmlat, &
-                              ! MPI_INTEGER, MPI_SUM, mpicom_rof, ier)
-           ! call mpi_allreduce(no3r_task, no3r_global, rtmlon*rtmlat, &
-                              ! MPI_REAL8, MPI_SUM, mpicom_rof, ier)
-           ! call mpi_allreduce(erout_task, erout_global, rtmlon*rtmlat, &
-                              ! MPI_REAL8, MPI_SUM, mpicom_rof, ier)
-           ! call mpi_allreduce(Ex_task, Ex_global, rtmlon*rtmlat, &
-                              ! MPI_REAL8, MPI_SUM, mpicom_rof, ier)
-           ! call mpi_allreduce(mr_task, mr_global, rtmlon*rtmlat, &
-                              ! MPI_REAL8, MPI_SUM, mpicom_rof, ier)
-           ! call mpi_allreduce(wr_task, wr_global, rtmlon*rtmlat, &
-                              ! MPI_REAL8, MPI_SUM, mpicom_rof, ier)
-           ! call mpi_allreduce(eroutno3_task, eroutno3_global, rtmlon*rtmlat, &
-                              ! MPI_REAL8, MPI_SUM, mpicom_rof, ier) 
-           ! call mpi_barrier(mpicom_rof,ier)
-
-           ! do iunit=rtmCTL%begr,rtmCTL%endr
-           ! if (TUnit%nUp(iunit)>0) then
-              ! temp_flow(:) = 0._r8
-              ! do k=1,TUnit%nUp(iunit)
-                 ! unitUp = Tunit%iUp(iunit,k)
-				 !!! write(*,*) 'unitUp, rtmCTL%gindex(unitUp)', unitUp, rtmCTL%gindex(unitUp)
-				 !!! write(*,*) 'erout_global(rtmCTL%gindex(unitUp))', erout_global(rtmCTL%gindex(unitUp))
-                 !!! temp_flow(k) = erout_global(rtmCTL%gindex(unitUp))
-                 ! temp_flow(k) = wr_global(gindex_global(unitUp))				
-              ! enddo
-		      !!! finding the location (1-8) of max Q, then convert to id
-			  ! maxvalQloc = maxloc(temp_flow,dim=1)
-              ! TUnit%maxUp(iunit) = Tunit%iUp(iunit,maxvalQloc)
-           ! end if 
-           ! enddo
-           ! do iunit = rtmCTL%begr,rtmCTL%endr
-             !!! if (iunit==14628) then
-             ! if (ANY(numbers==TUnit%ID0(iunit)) .or. ANY(numbers==TUnit%dnID(iunit))) then
-
-                ! write(iulog,'(a70)') '***********************'
-                ! write(iulog,'(a70,i8,i8,i8,i10, i10, i10, i10, i6)') 'iunit, gindex, ID, dnID, ymd, tod-10800, tod-10800-720+Dt, nUp:', &
-                   ! iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), ymd, tod-10800, &
-                   ! tod-10800+int(theDeltaT*(Tctl%DLevelH2R*(ns-1)+m-1)), TUnit%nUp(iunit)
-                ! write(iulog,'(a70,i8,i8,i8,i8,i8,i8,i8,i8,i8,i8)') 'iunit, maxUp, Neighbours IDs:', iunit,TUnit%maxUp(iunit),Tunit%iUp(iunit,:)
-                ! if (TUnit%nUp(iunit)>0) then
-                ! do k=1,TUnit%nUp(iunit)
-                   ! unitUp = Tunit%iUp(iunit,k)
-                   ! gindexUp = gindex_global(unitUp)
-                   ! write(iulog,'(a70,i8,i10,i10,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit, unitUp, gindex, Neighbours wr, no3r, erout, eroutno3:', &
-                   ! iunit, unitUp, gindexUp, wr_global(gindexUp), no3r_global(gindexUp), erout_global(gindexUp), eroutno3_global(gindexUp)
-                ! enddo
-                ! write(iulog,'(a70,i8,ES15.5,ES15.5)') 'iunit, Ex_global, Ex_globalUp:', &
-                                                      ! iunit, Ex_global(rtmCTL%gindex(iunit)), Ex_global(gindex_global(TUnit%maxUp(iunit)))
-                ! write(iulog,'(a70, i8, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit,  vr, nr, rwidth, yr, rr: ', &
-                                                      ! iunit, TRunoff%vr(iunit,1), TUnit%nr(iunit), TUnit%rwidth(iunit), TRunoff%yr(iunit,1), TRunoff%rr(iunit,1)
-                ! write(iulog,'(a70, i8, ES15.5, ES15.5)') 'iunit, rlen, wr: ', &
-                                                      ! iunit, TUnit%rlen(iunit), TRunoff%wr(iunit,1)
-                ! write(iulog,'(a70,i8,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit,  eroutno3Up, eroutno3, globeroutno3(iunit), globeroutno3(Dn): ', &
-                                                      ! iunit, TRunoff%eroutno3Up(iunit), TRunoff%eroutno3(iunit), eroutno3_global(rtmCTL%gindex(iunit)), eroutno3_global(rtmCTL%dsig(iunit))	
-                ! write(iulog,'(a70,i8,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit,  no3rUp, no3r, globalno3r(iunit), globalno3r(Dn): ', &
-                                                      ! iunit, TRunoff%no3rUp(iunit), TRunoff%no3r(iunit), no3r_global(rtmCTL%gindex(iunit)), no3r_global(rtmCTL%dsig(iunit))								
-                ! write(iulog,'(a70,i8,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit,  eroutUp, erout, globalerout(iunit), globalerout(Dn): ', &
-                                                      ! iunit, TRunoff%eroutUp(iunit,1), TRunoff%erout(iunit,1), erout_global(rtmCTL%gindex(iunit)), erout_global(rtmCTL%dsig(iunit))								
-                ! write(iulog,'(a70)') '***********************'
-                ! write(iulog,*) ''
-                ! endif ! nUp(iunit)>0
-             ! endif
-           ! enddo
-       ! end if ! 'sameasQ'
-       !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
        !------------------
        ! channel routing
@@ -492,7 +295,7 @@ MODULE MOSART_physics_mod
        call mpi_bcast (numDT_rMAX    ,   1, MPI_INTEGER, 0, mpicom_rof, ier)
 
        localDeltaT = Tctl%DeltaT/Tctl%DLevelH2R/numDT_rMAX	   
-       ! write(*,*) 'I am here III'
+
        do nt=1,nt_rtm
        if (TUnit%euler_calc(nt)) then
          temp_erout(:) = 0._r8
@@ -516,7 +319,7 @@ MODULE MOSART_physics_mod
             eroutno3_task(:) = 0._r8
             gindex_task(:) = 0
 	   
-            !!!! if ((no3numeric_option .ne. 'sameasQ') .and. (nt==1)) then
+
             if ((no3numeric_option .ne. 'sameasQ') .and. (nt==1)) then
                 do iunit = rtmCTL%begr,rtmCTL%endr
                       !!!! gindex_task(rtmCTL%gindex(iunit)) = rtmCTL%gindex(iunit)
@@ -553,9 +356,7 @@ MODULE MOSART_physics_mod
                    temp_flow(:) = 0._r8
                    do kk=1,TUnit%nUp(iunit)
                       unitUp = Tunit%iUp(iunit,kk)
-                      !!!! write(*,*) 'unitUp, rtmCTL%gindex(unitUp)', unitUp, rtmCTL%gindex(unitUp)
-                      !!!! write(*,*) 'erout_global(rtmCTL%gindex(unitUp))', erout_global(rtmCTL%gindex(unitUp))
-                      !!!! temp_flow(kk) = erout_global(rtmCTL%gindex(unitUp))
+
                       temp_flow(kk) = wr_global(gindex_global(unitUp))				
                    enddo
                    !!!! finding the location (1-8) of max Q, then convert to id
@@ -563,40 +364,7 @@ MODULE MOSART_physics_mod
                    TUnit%maxUp(iunit) = Tunit%iUp(iunit,maxvalQloc)
                 end if 
                 enddo
-                ! do iunit = rtmCTL%begr,rtmCTL%endr
-                  !!!! if (iunit==14628) then
-                  ! if (ANY(numbers==TUnit%ID0(iunit)) .or. ANY(numbers==TUnit%dnID(iunit))) then
 
-                     ! write(iulog,'(a70)') '***********************'
-                     ! write(iulog,'(a70,i8,i8,i8,i10, i10, i10, i10, i6)') 'iunit, gindex, ID, dnID, ymd, tod-10800, tod-10800+Dt, nUp:', &
-                        ! iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), ymd, tod-10800, &
-                        ! tod-10800+int(localDeltaT*(numDT_rMAX*Tctl%DLevelH2R*(ns-1)+numDT_rMAX*(m-1)+k)), TUnit%nUp(iunit)
-
-                     ! write(iulog,'(a70,i8,i8,i8,i8,i8,i8,i8,i8,i8,i8)') 'iunit, maxUp, Neighbours IDs:', iunit,TUnit%maxUp(iunit),Tunit%iUp(iunit,:)
-                     ! if (TUnit%nUp(iunit)>0) then
-                     ! do kk=1,TUnit%nUp(iunit)
-                        ! unitUp = Tunit%iUp(iunit,kk)
-                        ! gindexUp = gindex_global(unitUp)
-                        ! write(iulog,'(a70,i8,i10,i10,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit, unitUp, gindex, Neighbours wr, no3r, erout, eroutno3:', &
-                        ! iunit, unitUp, gindexUp, wr_global(gindexUp), no3r_global(gindexUp), erout_global(gindexUp), eroutno3_global(gindexUp)
-                     ! enddo
-                     ! write(iulog,'(a70,i8,ES15.5,ES15.5)') 'iunit, Ex_global, Ex_globalUp:', &
-                                                      ! iunit, Ex_global(rtmCTL%gindex(iunit)), Ex_global(gindex_global(TUnit%maxUp(iunit)))
-                     ! write(iulog,'(a70, i8, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit,  vr, nr, rwidth, yr, rr: ', &
-                                                      ! iunit, TRunoff%vr(iunit,1), TUnit%nr(iunit), TUnit%rwidth(iunit), TRunoff%yr(iunit,1), TRunoff%rr(iunit,1)
-                     ! write(iulog,'(a70, i8, ES15.5, ES15.5)') 'iunit, rlen, wr: ', &
-                                                      ! iunit, TUnit%rlen(iunit), TRunoff%wr(iunit,1)
-                     ! write(iulog,'(a70,i8,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit,  eroutno3Up, eroutno3, globeroutno3(iunit), globeroutno3(Dn): ', &
-                                                      ! iunit, TRunoff%eroutno3Up(iunit), TRunoff%eroutno3(iunit), eroutno3_global(rtmCTL%gindex(iunit)), eroutno3_global(rtmCTL%dsig(iunit))	
-                     ! write(iulog,'(a70,i8,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit,  no3rUp, no3r, globalno3r(iunit), globalno3r(Dn): ', &
-                                                      ! iunit, TRunoff%no3rUp(iunit), TRunoff%no3r(iunit), no3r_global(rtmCTL%gindex(iunit)), no3r_global(rtmCTL%dsig(iunit))								
-                     ! write(iulog,'(a70,i8,ES15.5,ES15.5,ES15.5,ES15.5)') 'iunit,  eroutUp, erout, globalerout(iunit), globalerout(Dn): ', &
-                                                      ! iunit, TRunoff%eroutUp(iunit,1), TRunoff%erout(iunit,1), erout_global(rtmCTL%gindex(iunit)), erout_global(rtmCTL%dsig(iunit))								
-                     ! write(iulog,'(a70)') '***********************'
-                     ! write(iulog,*) ''
-                     ! endif ! nUp(iunit)>0
-                  ! endif
-                ! enddo
             end if ! 'sameasQ'
 
             !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -622,7 +390,7 @@ MODULE MOSART_physics_mod
             endif
             end do ! iunit
          end do !  k
-         ! write(*,*) 'I am here IV'
+
          do iunit=rtmCTL%begr,rtmCTL%endr
             if(TUnit%mask(iunit) > 0) then
             temp_erout(iunit) = temp_erout(iunit) / numDT_rMAX
@@ -636,7 +404,7 @@ MODULE MOSART_physics_mod
                endif
             endif
          end do !iunit
-         ! write(*,*) 'I am here V'
+
        endif  ! euler_calc
 
        end do ! nt
@@ -645,7 +413,7 @@ MODULE MOSART_physics_mod
 
        call t_stopf('mosartr_chanroute')    
     end do  !m
-    ! write(*,*) 'I am here VI'
+
 ! check for negative channel storage
     if (negchan < -1.e-10 .or. negchanno3 < -1.e-10) then
        write(iulog,*) 'Warning: Negative channel storage/NO3 found! ',negchan
@@ -876,200 +644,6 @@ MODULE MOSART_physics_mod
         case('sameasQ')
             TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
 
-        case('explicit')
-
-            temp_Ex = LongiDisper(TRunoff%vr(iunit,nt), &
-                                 TUnit%nr(iunit), TUnit%rwidth(iunit), &
-                                 TRunoff%yr(iunit,nt),TRunoff%rr(iunit,nt))
-
-            if (TRunoff%wr(iunit,nt)>0._r8 .and. &
-                temp_Ex<1e15_r8 .and. &
-                TUnit%dnID(iunit)>0 .and. &
-                TUnit%nUp(iunit)/=0) then ! dnID = -9999 ocn
-
-               temp_ExNum = (TRunoff%vr(iunit,nt)**2_r8) * theDeltaT / 2._r8
-			   if (TRunoff%no3r(iunit)>0._r8) then
-                  temp_vf    = 0.01_r8 * (10._r8**(-0.462_r8*log10((TRunoff%no3r(iunit) / TRunoff%wr(iunit,nt)) * 1000._r8)-2.206_r8)) ! 1000: gr/m3 -> Mu gr/lit
-                  temp_vfden = 0.01_r8 * (10._r8**(-0.493_r8*log10((TRunoff%no3r(iunit) / TRunoff%wr(iunit,nt)) * 1000._r8)-2.975_r8)) ! 0.01: cm/s -> m/s
-               else
-                  temp_vf    = 0._r8
-                  temp_vfden = 0._r8
-               endif 
-               ! temp_advctn = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-               temp_advctn = - (TRunoff%vr(iunit,nt) * TRunoff%mr(iunit,nt) / TRunoff%wr(iunit,nt) / 2._r8) * &
-                               (no3r_global(rtmCTL%dsig(iunit)) - (TRunoff%no3rUp(iunit)))
-                               ! (no3r_global(rtmCTL%dsig(iunit)) - (TRunoff%no3rUp(iunit)/dble(max(TUnit%nUp(iunit),1))))
-
-               ! temp_diffsn = (temp_Ex - temp_ExNum) * &
-               ! temp_diffsn = (temp_Ex) * &
-                             ! ((TRunoff%no3rUp(iunit)/dble(max(TUnit%nUp(iunit),1))) - 2._r8 * TRunoff%no3r(iunit) + no3r_global(rtmCTL%dsig(iunit))) * &
-                             ! (TRunoff%mr(iunit,nt) / TRunoff%wr(iunit,nt))**2_r8
-
-               temp_diffsn = (temp_Ex) * &
-                             (TRunoff%no3rUp(iunit) - 2._r8 * TRunoff%no3r(iunit) + no3r_global(rtmCTL%dsig(iunit))) * &
-                             (TRunoff%mr(iunit,nt) / TRunoff%wr(iunit,nt))**2_r8
-
-
-               temp_rctn1 = (temp_vf / TRunoff%yr(iunit,nt)) * TRunoff%no3r(iunit)
-               temp_rctn2 = (temp_vfden / TRunoff%yr(iunit,nt)) * TRunoff%no3r(iunit)
-
-               TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + temp_advctn + temp_diffsn !- temp_rctn1 - temp_rctn2
-
-               ! if (masterproc .and. (iunit==28 .or. iunit==16)) then
-               ! if (masterproc .and. (iunit==28)) then
-               ! if (iunit==2118 .or. iunit==6322) then
-                   ! write(iulog,'(a50, i10, i5, i10, i6, i10)') ' iunit, mask, date, tod, tod+Dt, dsig', iunit, TUnit%mask(iunit), ymd, &
-                        ! tod, tod+int(theDeltaT*(kmax*mmax*(ns-1)+kmax*(m_-1)+k_)), rtmCTL%dsig(iunit)
-                   ! write(iulog, '(a50, i10, f20.6, f20.6, f20.6, f20.6)') ' iunit, advctn, diffsn, rctn1, rctn1', iunit, &
-                       ! temp_advctn,  temp_diffsn, temp_rctn1, temp_rctn2
-                   ! write(iulog, '(a50, i10, f5.2, f20.6, f20.6, f20.6)') ' iunit, nup, eroutno3Up, no3r, no3r_glob(Dn)', iunit, dble(max(TUnit%nUp(iunit),1)),&
-                       ! TRunoff%eroutno3Up(iunit),  TRunoff%no3r(iunit), no3r_global(rtmCTL%dsig(iunit))
-                   ! write(iulog, '(a50, i10, f20.6, f20.6, f20.6, f20.6)') ' iunit, temp_Ex, temp_ExNum, temp_vf, temp_vfden', iunit, &
-                       ! temp_Ex,  temp_ExNum, temp_vf, temp_vfden
-                   ! write(iulog,'(a50, i10, f10.2,f22.6,f22.6,ES15.5)') ' iunit, Dt, Area, Ex, Ratio: ', iunit, theDeltaT, TUnit%area(iunit), &
-                        ! temp_Ex, (TUnit%area(iunit)/2._r8/temp_Ex)
-                   ! write(iulog,*) ' '
-               ! endif
-            else
-               TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-            end if 
-
-        case('explicitBak')
-            unitUp = Tunit%maxUp(iunit)
-            temp_Ex = LongiDisper(TRunoff%vr(iunit,nt), &
-                                 TUnit%nr(iunit), TUnit%rwidth(iunit), &
-                                 TRunoff%yr(iunit,nt),TRunoff%rr(iunit,nt))
-
-            if (TRunoff%wr(iunit,nt)>0._r8 .and. &
-                TUnit%rlen(iunit)>0._r8 .and. &
-                temp_Ex<1e10_r8 .and. & 
-                TUnit%dnID(iunit)>0 .and. &
-                TUnit%nUp(iunit)/=0) then ! dnID = -9999 ocn ! TRunoff%ExUp(iunit)<1e10_r8 .and. &
-
-			   if (TRunoff%no3r(iunit)>0._r8) then
-                  temp_vf    = 0.01_r8 * (10._r8**(-0.462_r8*log10((TRunoff%no3r(iunit) / TRunoff%wr(iunit,nt)) * 1000._r8)-2.206_r8)) ! 1000: gr/m3 -> Mu gr/lit
-                  temp_vfden = 0.01_r8 * (10._r8**(-0.493_r8*log10((TRunoff%no3r(iunit) / TRunoff%wr(iunit,nt)) * 1000._r8)-2.975_r8)) ! 0.01: cm/s -> m/s
-               else
-                  temp_vf    = 0._r8
-                  temp_vfden = 0._r8
-               endif 
-
-                temp_rctn1 = (temp_vf / TRunoff%yr(iunit,nt)) * TRunoff%no3r(iunit)
-                temp_rctn2 = (temp_vfden / TRunoff%yr(iunit,nt)) * TRunoff%no3r(iunit)
-               
-                temp_advctn = (-TRunoff%eroutUp(iunit,nt)*TRunoff%no3rUp(iunit)+TRunoff%erout(iunit,nt)*TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)
-
-                ! temp_diffsn = (TRunoff%mr(iunit,nt)*temp_Ex)*(no3r_global(rtmCTL%dsig(iunit))-TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit)+ &
-                              ! (TRunoff%eroutAreaUp(iunit)*TRunoff%ExUp(iunit))*(TRunoff%no3rUp(iunit)-TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit)      
-                temp_diffsn = (TRunoff%mr(iunit,nt)*temp_Ex)*(no3r_global(rtmCTL%dsig(iunit))-TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit)+ &
-                              (mr_global(gindex_global(unitUp))*Ex_global(gindex_global(unitUp)))*(no3r_global(gindex_global(unitUp))-TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit)    
-
-
-                TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + temp_advctn !+ temp_diffsn !- temp_rctn1 - temp_rctn2
-
-               ! if (iunit==2118 .or. iunit==6322) then
-                   ! write(iulog,'(a50, i10, i10, i10, i10, i10, i10)') ' iunit, mask, date, tod, tod+Dt, dsig', iunit, TUnit%mask(iunit), ymd, &
-                        ! tod, tod+int(theDeltaT*(kmax*mmax*(ns-1)+kmax*(m_-1)+k_)), rtmCTL%dsig(iunit)
-                   ! write(iulog, '(a50, i10, ES15.5, ES15.5, ES15.5, ES15.5)') ' iunit, advctn, diffsn, rctn1, rctn1', iunit, &
-                       ! temp_advctn,  temp_diffsn, temp_rctn1, temp_rctn2
-                   ! write(iulog, '(a50, i10, i10, ES15.5, ES15.5, ES15.5)') ' iunit, nup, no3rUp, no3r, no3r_glob(Dn)', iunit, TUnit%nUp(iunit),&
-                       ! TRunoff%no3rUp(iunit),  TRunoff%no3r(iunit), no3r_global(rtmCTL%dsig(iunit))
-                   ! write(iulog, '(a50, i10, ES15.5, ES15.5)') ' iunit, eroutUp, eroutAreaUp', iunit, &
-                       ! TRunoff%eroutUp(iunit,nt),  TRunoff%eroutAreaUp(iunit)
-                   ! write(iulog, '(a50, i10, ES15.5, ES15.5, ES15.5, ES15.5)') ' iunit, temp_Ex, ExUp, temp_vf, temp_vfden', iunit, &
-                       ! temp_Ex,  TRunoff%ExUp(iunit), temp_vf, temp_vfden
-                   ! write(iulog,'(a50, i10, f10.2,f22.6,ES15.5,ES15.5)') ' iunit, Dt, Area, Ex, Ratio: ', iunit, theDeltaT, TUnit%area(iunit), &
-                        ! temp_Ex, (TUnit%rlen(iunit)**2._r8/2._r8/temp_Ex)
-                   ! write(iulog,*) ' '
-                   ! call shr_sys_flush(iulog)
-               ! endif
-
-
-
-            else
-               TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-            end if 	
-
-        case('explicitFTCS')
-            unitUp = Tunit%maxUp(iunit)
-            gindexUp = gindex_global(unitUp)
-
-            temp_Ex = LongiDisper(TRunoff%vr(iunit,nt), &
-                                 TUnit%nr(iunit), TUnit%rwidth(iunit), &
-                                 TRunoff%yr(iunit,nt),TRunoff%rr(iunit,nt))
-
-            if (TRunoff%wr(iunit,nt)>0._r8 .and. &
-                TUnit%rlen(iunit)>0._r8 .and. &
-                TUnit%dnID(iunit)>0 .and. &
-                TUnit%nUp(iunit)>0) then ! dnID = -9999 ocn ! TRunoff%ExUp(iunit)<1e10_r8 .and. .not. isnan(temp_Ex) .and. & 
-
-			   if (TRunoff%no3r(iunit)>0._r8) then
-                  temp_vf    = 0.01_r8 * (10._r8**(-0.462_r8*log10((TRunoff%no3r(iunit) / TRunoff%wr(iunit,nt)) * 1000._r8)-2.206_r8)) ! 1000: gr/m3 -> Mu gr/lit
-                  temp_vfden = 0.01_r8 * (10._r8**(-0.493_r8*log10((TRunoff%no3r(iunit) / TRunoff%wr(iunit,nt)) * 1000._r8)-2.975_r8)) ! 0.01: cm/s -> m/s
-               else
-                  temp_vf    = 0._r8
-                  temp_vfden = 0._r8
-               endif
-
-                temp_rctn1 = (temp_vf / TRunoff%yr(iunit,nt)) * TRunoff%no3r(iunit)
-                temp_rctn2 = (temp_vfden / TRunoff%yr(iunit,nt)) * TRunoff%no3r(iunit)
-               
-                temp_advctn = (-erout_global(gindexUp)*no3r_global(gindexUp)+erout_global(rtmCTL%dsig(iunit))*no3r_global(rtmCTL%dsig(iunit)))/2._r8/TRunoff%wr(iunit,nt)
-                ! temp_advctn2 = (-TRunoff%eroutUp(iunit,nt)*TRunoff%no3rUp(iunit)+TRunoff%erout(iunit,nt)*TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)
-                temp_advctn2 = (-erout_global(gindexUp)*no3r_global(gindexUp)+TRunoff%erout(iunit,nt)*TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)
-				
-                temp_diffsn = (TRunoff%mr(iunit,nt)*temp_Ex)*(no3r_global(rtmCTL%dsig(iunit))-TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit)+ &
-                              (mr_global(gindexUp)*Ex_global(gindexUp))*(no3r_global(gindexUp)-TRunoff%no3r(iunit))/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit)    
-
-                sinksource = - TRunoff%eroutno3Up(iunit) + eroutno3_global(gindexUp)
-
-                TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + temp_advctn  + sinksource + temp_diffsn - temp_rctn2
-
-               ! if (iunit==2118 .or. iunit==6322) then
-               ! if (iunit==14628) then
-               if (ANY(numbers==TUnit%ID0(iunit)) .or. ANY(numbers==TUnit%dnID(iunit))) then
-
-                   write(iulog,'(a70,i10, i10, i10, i10)') 'iunit, ymd, tod-10800, tod-10800+Dt:', &
-                        iunit, ymd, tod-10800, tod-10800+int(theDeltaT*(kmax*mmax*(ns-1)+kmax*(m_-1)+k_))
-
-                   write(iulog,'(a70, i10, i10, i10, i10, i10, i10, i10)') 'iunit, gindex, ID, dnID, dsig, gindexUp, nUp:', &
-                        iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), rtmCTL%dsig(iunit), gindexUp, TUnit%nUp(iunit)
-
-                   write(iulog,'(a70, i8, ES15.5, ES15.5)') 'iunit, rlen, wr: ', &
-                        iunit, TUnit%rlen(iunit), TRunoff%wr(iunit,nt)
-
-                   write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, eroutno3Up, eroutno3_glo_uniUp, eroutno3, eroutno3_glo_dsig', iunit, &
-                       TRunoff%eroutno3Up(iunit), eroutno3_global(gindexUp), TRunoff%eroutno3(iunit), eroutno3_global(rtmCTL%dsig(iunit)) 
-
-                   write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, no3rUp, no3r_global_unitUp, no3r, no3r_global_dsig', iunit, &
-                       TRunoff%no3rUp(iunit), no3r_global(gindexUp), TRunoff%no3r(iunit), no3r_global(rtmCTL%dsig(iunit)) 
-
-                   write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, eroutUp, erout_glo_uniUp, erout, erout_glo_dsig', iunit, &
-                       TRunoff%eroutUp(iunit,nt), erout_global(gindexUp), TRunoff%erout(iunit,nt), erout_global(rtmCTL%dsig(iunit))
-
-                   write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5)') 'iunit, temp_Ex, Ex_glo_uniUp, erlateralno3', iunit, &
-                       temp_Ex, Ex_global(gindexUp),  TRunoff%erlateralno3(iunit)
-
-                   write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, advCent, advBak, diffsn, rctTot, rctden, sinsour', iunit, &
-                       temp_advctn,  temp_advctn2, temp_diffsn, temp_rctn1, temp_rctn2, sinksource
-
-                   write(iulog, '(a70, i10, ES15.5)') 'iunit, erlateralno3+advctn2+diffsn-rctden+sinksource', iunit, &
-                       TRunoff%erlateralno3(iunit) + temp_advctn2 + temp_diffsn - temp_rctn2 + sinksource
-
-                   write(iulog, '(a70, i10, ES15.5)') 'iunit, erlateralno3+advctn+diffsn-rctden+sinksource', iunit, &
-                       TRunoff%erlateralno3(iunit) + temp_advctn + temp_diffsn - temp_rctn2 + sinksource
-
-                   write(iulog, '(a70, i10, ES15.5)') 'iunit, erlateralno3+erinno3+eroutno3', iunit, &
-                       TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-
-                   write(iulog,*) ' '
-                   call shr_sys_flush(iulog)
-               endif
-            else
-               TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-            end if
-
-
         case('explicitBakward')
             unitUp = Tunit%maxUp(iunit)
             gindexUp = gindex_global(unitUp)
@@ -1113,83 +687,16 @@ MODULE MOSART_physics_mod
                rctden     = min(rctnDecay * (TRunoff%no3r(iunit)), TRunoff%no3r(iunit)/theDeltaT + (TRunoff%erlateralno3(iunit) + temp_advctn  + sinksource + temp_diffsn))
                TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + temp_advctn  + sinksource + temp_diffsn - rctden
 
-               ! if (iunit==2118 .or. iunit==6322) then
-               ! if (iunit==14628) then
-               ! if (ANY(numbers==TUnit%ID0(iunit)) .or. ANY(numbers==TUnit%dnID(iunit))) then
-
-                   ! write(iulog,'(a70,i10, i10, i10, i10)') 'iunit, ymd, tod-10800, tod-10800+Dt:', &
-                        ! iunit, ymd, tod-10800, tod-10800+int(theDeltaT*(kmax*mmax*(ns-1)+kmax*(m_-1)+k_))
-
-                   ! write(iulog,'(a70, i10, i10, i10, i10, i10, i10, i10)') 'iunit, gindex, ID, dnID, dsig, gindexUp, nUp:', &
-                        ! iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), rtmCTL%dsig(iunit), gindexUp, TUnit%nUp(iunit)
-
-                   ! write(iulog,'(a70, i8, ES15.5, ES15.5)') 'iunit, rlen, wr: ', &
-                        ! iunit, TUnit%rlen(iunit), TRunoff%wr(iunit,nt)
-
-                   ! write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, eroutno3Up, eroutno3_glo_uniUp, eroutno3, eroutno3_glo_dsig', iunit, &
-                       ! TRunoff%eroutno3Up(iunit), eroutno3_global(gindexUp), TRunoff%eroutno3(iunit), eroutno3_global(rtmCTL%dsig(iunit)) 
-
-                   ! write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, no3rUp, no3r_global_unitUp, no3r, no3r_global_dsig', iunit, &
-                       ! TRunoff%no3rUp(iunit), no3r_global(gindexUp), TRunoff%no3r(iunit), no3r_global(rtmCTL%dsig(iunit)) 
-
-                   ! write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, eroutUp, erout_glo_uniUp, erout, erout_glo_dsig', iunit, &
-                       ! TRunoff%eroutUp(iunit,nt), erout_global(gindexUp), TRunoff%erout(iunit,nt), erout_global(rtmCTL%dsig(iunit))
-
-                   ! write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5)') 'iunit, temp_Ex, Ex_glo_uniUp, erlateralno3', iunit, &
-                       ! temp_Ex, Ex_global(gindexUp),  TRunoff%erlateralno3(iunit)
-
-                   ! write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, advBak, diffsn, rctn1, rctn2, rctden, sinsour', iunit, &
-                       ! temp_advctn, temp_diffsn, temp_rctn1, temp_rctn2, rctden, sinksource
-
-                   ! write(iulog, '(a70, i10, ES15.5)') 'iunit, erlateralno3+advctn+diffsn-rctden+sinksource', iunit, &
-                       ! TRunoff%erlateralno3(iunit) + temp_advctn + temp_diffsn - temp_rctn2 + sinksource
-
-                   ! write(iulog, '(a70, i10, ES15.5)') 'iunit, erlateralno3+erinno3+eroutno3', iunit, &
-                       ! TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-
-                   ! write(iulog,*) ' '
-                   ! call shr_sys_flush(iulog)
-               ! endif
-
-               ! if ((min(temp_rctn2, max(alpha, 0._r8))>alpha) .or. (theDeltaT>1._r8/(beta+gamma+temp_rctn2/2._r8))) then
                rtmCTL%nTstep(iunit) = rtmCTL%nTstep(iunit) + 1
                if ((rctnDecay>alpha) .or. (theDeltaT>1._r8/(beta+gamma+temp_rctn2/2._r8))) then
                    rtmCTL%nInstable(iunit) = rtmCTL%nInstable(iunit) + 1
 
-                  ! write(iulog,'(a70)') 'mosart: Stability Issue in main channel NO3:'
-                  ! write(iulog,'(a70, i10, i10, i10, i10, i10, i10, i10)') 'iunit, gindex, ID, dnID, dsig, gindexUp, nUp:', &
-                        ! iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), rtmCTL%dsig(iunit), gindexUp, TUnit%nUp(iunit)
-                  ! write(iulog, '(a70, i10, ES15.4, ES15.4, ES15.4, ES15.4, ES15.4)') 'iunit, rctn2, rctnDecay, alpha, Dt, 1/(beta+gamma+rctn2/2): ', iunit, &
-                                 ! temp_rctn2, rctnDecay, alpha, theDeltaT, 1._r8/(beta+gamma+temp_rctn2/2._r8)
-                  ! write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, eroutUp, erout_glo_uniUp, erout, erout_glo_dsig', iunit, &
-                                 ! TRunoff%eroutUp(iunit,nt), erout_global(gindexUp), TRunoff%erout(iunit,nt), erout_global(rtmCTL%dsig(iunit))
-                  ! call shr_sys_abort('mosart: Stability Issue in main channel NO3!')
                end if
             else
                TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
             end if
               
-        case('implicit')
-
-            temp_Ex = LongiDisper(TRunoff%vr(iunit,nt), &
-                                 TUnit%nr(iunit), TUnit%rwidth(iunit), &
-                                 TRunoff%yr(iunit,nt),TRunoff%rr(iunit,nt))		
-            if (TRunoff%wr(iunit,nt)>0._r8 .and. &
-                temp_Ex<1e15_r8 .and. &
-                TUnit%dnID(iunit)>0 .and. &
-                TUnit%nUp(iunit)/=0) then ! dnID = -9999 ocn
-
-                ei = -theDeltaT/TRunoff%wr(iunit,nt)*(TRunoff%eroutAreaUp(iunit)*TRunoff%ExUp(iunit)/TUnit%rlen(iunit)+TRunoff%eroutUp(iunit,nt))
-                fi = 1._r8 + &
-                     (TRunoff%eroutAreaUp(iunit)*TRunoff%ExUp(iunit)+TRunoff%mr(iunit,nt)*temp_Ex)*theDeltaT/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit)+ &
-                      TRunoff%erout(iunit,nt)*theDeltaT/TRunoff%wr(iunit,nt)
-                gi = -(TRunoff%mr(iunit,nt)*temp_Ex*theDeltaT/TRunoff%wr(iunit,nt)/TUnit%rlen(iunit))
-                zi = TRunoff%no3r(iunit) + TRunoff%erlateralno3(iunit)*theDeltaT
-
-
-            else
-               TRunoff%dno3r(iunit) = TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-            end if 		
+	
         case default
             call shr_sys_abort('MOSART :: the NO3 scheme must be specified !')
 		
@@ -1201,63 +708,6 @@ MODULE MOSART_physics_mod
                 call shr_sys_flush(iulog)
         end if
 
-       ! if(((TRunoff%no3r(iunit)/theDeltaT &
-            ! + TRunoff%dno3r(iunit)) < -TINYVALUE) .and. ymd==10101 .and. tod==10800) then
-       ! if((TRunoff%no3r(iunit)/theDeltaT &
-            ! + TRunoff%dno3r(iunit)) < -TINYVALUE .and. iunit==14628) then
-       if((TRunoff%no3r(iunit)/theDeltaT &
-            + TRunoff%dno3r(iunit)) < -TINYVALUE) then
-       ! if (iunit==3342) then !  .and. (ANY(numbers==TUnit%ID0(iunit)) .or. ANY(numbers==TUnit%dnID(iunit)))
-          write(iulog, '(a70, i10, i10, i8, i8, i8)') 'mosart: ERROR NO3 going negative: iunit, gindex, ID, dnID, nUp:', &
-                       iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), TUnit%nUp(iunit) 
-       ! endif
-
-          write(iulog, '(a70, i10, ES15.4, ES15.4, ES15.4, ES15.4)') 'iunit, dno3r, erlateralno3, erinno3, eroutno3', iunit, TRunoff%dno3r(iunit), &
-               TRunoff%erlateralno3(iunit), TRunoff%erinno3(iunit), TRunoff%eroutno3(iunit)
-
-          write(iulog, '(a70, i10, ES15.4, ES15.4, ES15.4, ES15.4)') 'iunit, no3r, theDeltaT, no3r/theDeltaT+dno3r, -TINYVALUE', iunit, &
-                TRunoff%no3r(iunit), theDeltaT, TRunoff%no3r(iunit)/theDeltaT+TRunoff%dno3r(iunit), -TINYVALUE
-
-          ! write(iulog, '(a50, i10, i10, i6)') 'mosart: iunit, nt, nUp', iunit, nt, TUnit%nUp(iunit) 
-          ! write(iulog, '(a50, i10, i10, i6, i10, i10, i10)') 'iunit, model date, tod, tod+Dt, ID, dnID', iunit, ymd, &
-                        ! tod, tod+int(theDeltaT*(kmax*mmax*(ns-1)+kmax*(m_-1)+k_)), TUnit%ID0(iunit), TUnit%dnID(iunit)
-          ! write(iulog, '(a50, i10, ES15.4, ES15.4, ES15.4)') 'iunit, no3r, no3r/Dt, dno3r', iunit, TRunoff%no3r(iunit), &
-               ! TRunoff%no3r(iunit)/theDeltaT, TRunoff%dno3r(iunit)
-          ! write(iulog, '(a50, i10, ES15.4, ES15.4, ES15.4, ES15.4)') 'iunit, advctn, diffsn, rctn1, rctn1', iunit, &
-                       ! temp_advctn,  temp_diffsn, temp_rctn1, temp_rctn2
-          ! write(iulog, '(a50, i10, ES15.4, ES15.4, ES15.4, ES15.4)') 'iunit, erlateralno3, eroutUp, no3rUp, no3rDn', iunit, &
-                       ! TRunoff%erlateralno3(iunit), TRunoff%eroutUp(iunit, nt), TRunoff%no3rUp(iunit), no3r_global(rtmCTL%dsig(iunit))
-          ! write(iulog, '(a50, i10, ES15.4, ES15.4, ES15.4, ES15.4)') 'iunit, temp_Ex, temp_ExNum, temp_vf, temp_vfden', iunit, &
-                       ! temp_Ex,  temp_ExNum, temp_vf, temp_vfden
-          ! write(iulog, '(a50, i10, f10.2, f20.6, f20.6, ES15.4)') 'iunit, Dt, Area, Ex, Ratio', iunit, theDeltaT, TUnit%area(iunit), &
-                        ! temp_Ex, (TUnit%area(iunit)/2._r8/temp_Ex)
-
-
-           write(iulog,'(a70,i10, i10, i10, i10)') 'iunit, ymd, tod-10800, tod-10800+Dt:', &
-                        iunit, ymd, tod-10800, tod-10800+int(theDeltaT*(kmax*mmax*(ns-1)+kmax*(m_-1)+k_))
-
-           write(iulog,'(a70, i10, i10, i10, i10, i10, i10, i10)') 'iunit, gindex, ID, dnID, dsig, gindexUp, nUp:', &
-                        iunit, rtmCTL%gindex(iunit), TUnit%ID0(iunit), TUnit%dnID(iunit), rtmCTL%dsig(iunit), gindexUp, TUnit%nUp(iunit)
-
-           write(iulog,'(a70, i8, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, rlen, wr, yr, temp_vfden: ', &
-                        iunit, TUnit%rlen(iunit), TRunoff%wr(iunit,nt), TRunoff%yr(iunit,nt), temp_vfden
-
-           write(iulog, '(a70, i10, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5, ES15.5)') 'iunit, advBak, diffsn, rctn1, rctn2, rctden, sinsour', iunit, &
-                       temp_advctn, temp_diffsn, temp_rctn1, temp_rctn2, rctden, sinksource
-
-           write(iulog, '(a70, i10, ES15.5, ES15.5)') 'iunit, temp_rctn2*no3r, no3r+(erlateralno3+advctn+sinsour+diffsn)DT', iunit, &
-                       temp_rctn2 * (TRunoff%no3r(iunit)), TRunoff%no3r(iunit) + (TRunoff%erlateralno3(iunit) + temp_advctn  + sinksource + temp_diffsn) * theDeltaT
-
-           write(iulog, '(a70, i10, ES15.5)') 'iunit, erlateralno3+advctn+diffsn-rctden+sinksource', iunit, &
-                       TRunoff%erlateralno3(iunit) + temp_advctn + temp_diffsn - temp_rctn2 + sinksource
-
-           write(iulog, '(a70, i10, ES15.5)') 'iunit, erlateralno3+erinno3+eroutno3', iunit, &
-                       TRunoff%erlateralno3(iunit) + TRunoff%erinno3(iunit) + TRunoff%eroutno3(iunit)
-
-          write(iulog,*) ' '
-          call shr_sys_flush(iulog)
-
-        endif
     end if
 
     if((TRunoff%wr(iunit,nt)/theDeltaT &
@@ -1268,19 +718,6 @@ MODULE MOSART_physics_mod
        write(iulog,*) ' '
        !       call shr_sys_abort('mosart: ERROR main channel going negative')
     endif
-
-    ! if (tod+int(theDeltaT*(kmax*mmax*(ns-1)+kmax*(m_-1)+k_))>11500) call shr_sys_abort('mosart: Stop here!')
-
-! check for stability
-!    if(TRunoff%vr(iunit,nt) < -TINYVALUE .or. TRunoff%vr(iunit,nt) > 30) then
-!       write(iulog,*) "Numerical error inRouting_KW, ", iunit,nt,TRunoff%vr(iunit,nt)
-!    end if
-
-! check for negative wr
-!    if(TRunoff%wr(iunit,nt) > 1._r8 .and. (TRunoff%wr(iunit,nt)/theDeltaT + TRunoff%dwr(iunit,nt))/TRunoff%wr(iunit,nt) < -TINYVALUE) then
-!       write(iulog,*) 'negative wr!', TRunoff%wr(iunit,nt), TRunoff%dwr(iunit,nt), temp_dwr, temp_gwl, temp_gwl0, theDeltaT
-!       stop          
-!    end if 
 
   end subroutine Routing_KW
 
